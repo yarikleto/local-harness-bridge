@@ -62,6 +62,10 @@ it('shares field errors across partial profiles and complete runs, while allowin
       ['addDirs', [1]],
       ['allowApiKeys', 'false'],
       ['sandbox', { kind: 'docker', cpus: 0 }],
+      ['sandbox', true],
+      ['sandbox', null],
+      ['sandbox', 'docker'],
+      ['sandbox', []],
     ] as const) {
       await writeFile(path, JSON.stringify({ defaults: { [key]: value } }));
       const problem = validateRunSpec({ harness: 'claude', prompt: 'x', [key]: value } as RunSpec);
@@ -102,4 +106,11 @@ it('centralizes schema diagnostics and preserves unknown schema extensions', asy
   const result = await runToCompletion({ harness: 'claude', prompt: 'x', schema: invalid });
   assert.equal(result.error?.kind, 'invalid_spec');
   assert.ok(result.error!.message.includes(configError.message));
+});
+
+it('normalizes omitted sandbox to Docker and explicit false to local execution', () => {
+  const spec: RunSpec = { harness: 'codex', prompt: 'hello' };
+  assert.deepEqual(normalizeRunSpec(spec, '/origin').sandbox, { kind: 'docker' });
+  assert.equal(normalizeRunSpec({ ...spec, sandbox: false }, '/origin').sandbox, undefined);
+  assert.equal(validateRunSpec({ ...spec, sandbox: false }), undefined);
 });

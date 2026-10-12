@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ConfigError, configPaths, loadConfig, loadSchema, resolveSpec } from './config.ts';
@@ -30,7 +30,7 @@ const USAGE = `hbridge — run Claude Code / Codex through your own subscription
 
 Usage:
   hbridge run [options] [prompt...] [-- harness-args...]
-  hbridge doctor [--json] [--docker [--home <name>] [--image <name>]]
+  hbridge doctor [--json] [--local | --docker] [--home <name>] [--image <name>]
   hbridge profiles [--json] [--config <file>]
   hbridge docker build [--image <name>]
   hbridge docker login <claude|codex> [--home <name>] [--image <name>]
@@ -63,7 +63,8 @@ Run options:
                                  text:  the final answer only
       --raw                      include each harness line as "raw" in jsonl events
       --config <file>            extra config file layered on top of ~/.config/llm-bridge/config.json
-      --docker                   run inside a container (see "hbridge docker build")
+      --docker                   explicitly use Docker (the default; see "hbridge docker build")
+      --local                    explicitly run the provider CLI on the host
       --home <name>              docker home volume: logins, settings, sessions (default: default)
       --image <name>             docker image (default: llmb-agent)
 
@@ -123,6 +124,7 @@ async function runCommand(argv: string[]): Promise<number> {
 
   const { config } = await loadConfigFor(values.config);
   const wantsDocker = values.docker || values.home !== undefined || values.image !== undefined;
+  if (values.local && wantsDocker) throw new UsageError('--local cannot be combined with --docker, --home, or --image');
   const spec = await resolveSpec(config, values.profile, {
     prompt,
     harness: values.harness as Harness | undefined,
@@ -140,8 +142,10 @@ async function runCommand(argv: string[]): Promise<number> {
     allowApiKeys: values['allow-api-keys'],
     extraArgs: passthrough,
   });
-  if (wantsDocker) {
-    const fromProfile: DockerSandbox = spec.sandbox ?? { kind: 'docker' };
+  if (values.local) {
+    spec.sandbox = false;
+  } else if (wantsDocker) {
+    const fromProfile: DockerSandbox = spec.sandbox || { kind: 'docker' };
     spec.sandbox = {
       ...fromProfile,
       ...(values.home !== undefined && { home: values.home }),
@@ -187,6 +191,7 @@ const RUN_OPTIONS = {
   raw: { type: 'boolean' },
   config: { type: 'string' },
   docker: { type: 'boolean' },
+  local: { type: 'boolean' },
   home: { type: 'string' },
   image: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
@@ -285,21 +290,23 @@ async function doctorCommand(argv: string[]): Promise<number> {
     options: {
       json: { type: 'boolean' },
       docker: { type: 'boolean' },
+      local: { type: 'boolean' },
       home: { type: 'string' },
       image: { type: 'string' },
     },
   });
-  const sandbox: DockerSandbox | undefined =
-    values.docker || values.home !== undefined || values.image !== undefined
-      ? {
-          kind: 'docker',
-          ...(values.home !== undefined && { home: values.home }),
-          ...(values.image !== undefined && { image: values.image }),
-        }
-      : undefined;
+  if (values.local && (values.docker || values.home !== undefined || values.image !== undefined))
+    throw new UsageError('--local cannot be combined with --docker, --home, or --image');
+  const sandbox: DockerSandbox | undefined = !values.local
+    ? {
+        kind: 'docker',
+        ...(values.home !== undefined && { home: values.home }),
+        ...(values.image !== undefined && { image: values.image }),
+      }
+    : undefined;
   const sandboxProblem = sandbox && describeSandboxProblem(sandbox);
   if (sandboxProblem) throw new UsageError(sandboxProblem);
-  const reports: HarnessReport[] = sandbox ? await doctorDocker(sandbox) : await doctor();
+  const reports: HarnessReport[] = sandbox ? await doctorDocker(sandbox) : await doctor(undefined, false);
   if (values.json) {
     await writeLine(reports);
   } else {
@@ -349,16 +356,7 @@ async function dockerCommand(argv: string[]): Promise<number> {
   switch (action) {
     case 'build': {
       const context = fileURLToPath(new URL('../docker/', import.meta.url));
-      // The adapters follow whatever the host runs, so the image gets the same versions; the Dockerfile pins the rest.
-      const buildArgs: string[] = [];
-      for (const [harnessName, arg] of [
-        ['claude', 'CLAUDE_CODE_VERSION'],
-        ['codex', 'CODEX_VERSION'],
-      ] as const) {
-        const version = await hostVersion(harnessName);
-        if (version) buildArgs.push('--build-arg', `${arg}=${version}`);
-      }
-      return passthroughCommand('docker', ['build', ...buildArgs, '-t', image, context]);
+      return passthroughCommand('docker', ['build', '-t', image, context]);
     }
     case 'login': {
       if (harness !== 'claude' && harness !== 'codex')
@@ -429,14 +427,6 @@ async function worktreeCommand(argv: string[]): Promise<number> {
     }
     throw error;
   }
-}
-
-function hostVersion(harness: Harness): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    execFile(harness, ['--version'], { timeout: 20_000 }, (error, stdout) => {
-      resolve(error ? undefined : /\d+\.\d+\.\d+/.exec(stdout)?.[0]);
-    });
-  });
 }
 
 function passthroughCommand(bin: string, args: string[]): Promise<number> {

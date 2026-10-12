@@ -9,7 +9,14 @@ export const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const CLI_PATH = join(REPO_ROOT, 'src', 'cli.ts');
 
 export function fakeSpec(fake: Record<string, string> = {}, overrides: Partial<RunSpec> = {}): RunSpec {
-  return { harness: 'claude', prompt: 'hi', bin: FAKE_BIN, env: { FAKE_MODE: 'ok', ...fake }, ...overrides };
+  return {
+    harness: 'claude',
+    prompt: 'hi',
+    sandbox: false,
+    bin: FAKE_BIN,
+    env: { FAKE_MODE: 'ok', ...fake },
+    ...overrides,
+  };
 }
 
 export async function collect(agentRun: AsyncIterable<AgentEvent>): Promise<AgentEvent[]> {

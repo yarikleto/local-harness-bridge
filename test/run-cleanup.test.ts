@@ -46,7 +46,7 @@ async function fixture(mode: string, cli = false, preAborted = false) {
     import fs from 'node:fs';
     const controller = new AbortController();
     if (${preAborted}) controller.abort();
-    const agent = run({harness: 'codex', prompt: 'test', sandbox: {kind: 'docker'}, requireSubscription: ${mode.startsWith('preflight-')}, signal: controller.signal, timeoutMs: ${mode === 'create-timeout' ? '150' : 'undefined'}});
+    const agent = run({harness: 'codex', prompt: 'test', requireSubscription: ${mode.startsWith('preflight-')}, signal: controller.signal, timeoutMs: ${mode === 'create-timeout' ? '150' : 'undefined'}});
     if (${['cancel', 'preflight-cancel', 'create-cancel', 'preflight-create-cancel'].includes(mode)}) {
       const timer = setInterval(() => { const state = JSON.parse(fs.readFileSync(process.env.FAKE_STATE)); if (state.calls.some(args => args[0] === ${JSON.stringify(mode.includes('create-cancel') ? 'create' : 'start')})) { clearInterval(timer); agent.abort(); } }, 10);
     }

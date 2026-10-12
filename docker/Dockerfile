@@ -2,7 +2,7 @@
 # Project toolchains go in an image built FROM this one, selected per profile.
 FROM node:24-bookworm-slim
 
-# Pinned to the host CLI versions the adapters and fixtures were verified against.
+# Pinned to the provider versions covered by the captured protocol fixtures.
 ARG CLAUDE_CODE_VERSION=2.1.296
 ARG CODEX_VERSION=0.162.0
 

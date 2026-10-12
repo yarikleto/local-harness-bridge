@@ -103,16 +103,18 @@ export function resolveBillingPolicy(spec: Pick<RunSpec, 'allowApiKeys' | 'requi
 
 /** Paths supplied by the library are relative to submission origin, never an agent's working directory. */
 export function normalizeRunSpec(spec: RunSpec, origin: string): ResolvedSpec {
+  const sandbox = spec.sandbox === false ? undefined : (spec.sandbox ?? { kind: 'docker' });
   return {
     ...spec,
+    sandbox: sandbox && {
+      ...sandbox,
+      ...(sandbox.mounts !== undefined && { mounts: sandbox.mounts.map((dir) => resolve(origin, dir)) }),
+    },
     permission: spec.permission ?? 'read-only',
     ...resolveBillingPolicy(spec),
     ...(spec.cwd !== undefined && { cwd: resolve(origin, spec.cwd) }),
     ...(spec.bin?.includes('/') && { bin: resolve(origin, spec.bin) }),
     ...(spec.addDirs !== undefined && { addDirs: spec.addDirs.map((dir) => resolve(origin, dir)) }),
-    ...(spec.sandbox?.mounts !== undefined && {
-      sandbox: { ...spec.sandbox, mounts: spec.sandbox.mounts.map((dir) => resolve(origin, dir)) },
-    }),
   };
 }
 
@@ -123,8 +125,9 @@ export function isDockerHomeName(home: string): boolean {
 const SANDBOX_KEYS = new Set(['kind', 'image', 'home', 'network', 'cpus', 'memory', 'mounts', 'dockerArgs']);
 
 export function describeSandboxProblem(sandbox: unknown): string | undefined {
+  if (sandbox === false) return undefined;
   if (typeof sandbox !== 'object' || sandbox === null || (sandbox as { kind?: unknown }).kind !== 'docker') {
-    return 'sandbox must be { kind: "docker", ... }';
+    return 'sandbox must be { kind: "docker", ... } or false for local execution';
   }
   // A misspelt key would otherwise silently fall back to the default home or image, i.e. another identity.
   const unknown = Object.keys(sandbox).find((key) => !SANDBOX_KEYS.has(key));
@@ -158,7 +161,7 @@ export function validateRunSpec(spec: RunSpec): RunError | undefined {
     const problem = describeInputFieldProblem(name, value);
     if (problem) return fail(problem);
   }
-  const sandbox = spec.sandbox;
+  const sandbox = spec.sandbox || undefined;
   const argvBound = [
     spec.model,
     spec.systemPrompt,

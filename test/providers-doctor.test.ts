@@ -95,7 +95,7 @@ test('host and image doctors use fresh login interpretation and the same capabil
       writeFileSync(fixture, status);
       assert.equal(await cached(target), undefined, 'diagnostics must bypass a cached prior success');
       const login = await inspectSubscriptionLogin(target);
-      const [hostReport] = await doctor(['claude']);
+      const [hostReport] = await doctor(['claude'], false);
       const [imageReport] = await doctorDocker({ kind: 'docker', image: 'fixture' }, ['claude']);
       for (const report of [hostReport!, imageReport!]) {
         assert.equal(report.loggedIn, login.loggedIn);

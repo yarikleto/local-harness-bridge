@@ -19,7 +19,12 @@ export interface HarnessReport {
   problems: string[];
 }
 
-export async function doctor(harnesses: readonly Harness[] = HARNESSES): Promise<HarnessReport[]> {
+/** Diagnoses Docker by default; pass false as the second argument for host diagnostics. */
+export async function doctor(
+  harnesses: readonly Harness[] = HARNESSES,
+  sandbox: DockerSandbox | false = { kind: 'docker' },
+): Promise<HarnessReport[]> {
+  if (sandbox !== false) return doctorDocker(sandbox, harnesses);
   return Promise.all(harnesses.map(inspect));
 }
 
@@ -88,15 +93,6 @@ export async function doctorDocker(
         report.problems.push(
           `cannot read image ${harness} version: ${firstLine(version.stderr) || version.spawnError || 'version probe failed'}`,
         );
-      const hostVersion = firstLine(
-        (await exec(process.env[`LLMB_${harness.toUpperCase()}_BIN`] || harness, getProvider(harness).versionArgs))
-          .stdout,
-      );
-      if (hostVersion && report.version && hostVersion !== report.version) {
-        report.problems.push(
-          `image runs ${report.version} but the host has ${hostVersion}; run \`hbridge docker build\` to install the host versions`,
-        );
-      }
       await checkCapabilities(report, getProvider(harness).helpChecks, (args) =>
         exec('docker', ['run', '--rm', '--pull=never', image, harness, ...args]),
       );

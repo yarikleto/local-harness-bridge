@@ -34,6 +34,7 @@ function makeWorkspace(name: string): string {
 // notify=[] keeps the user's desktop notifier from receiving every test prompt.
 function liveSpec(overrides: Partial<RunSpec> & Pick<RunSpec, 'prompt' | 'cwd'>): RunSpec {
   return {
+    sandbox: false,
     harness: 'codex',
     model: MODEL,
     effort: 'low',

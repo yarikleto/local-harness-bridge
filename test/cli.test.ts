@@ -41,11 +41,15 @@ function spawnCli(args: string[], { fake = {}, stdin, env = {} }: CliOptions = {
     ...fake,
     ...env,
   };
-  const child = spawn(process.execPath, [CLI_PATH, ...args], {
-    cwd: workDir,
-    env: childEnv,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  const child = spawn(
+    process.execPath,
+    [CLI_PATH, ...(['run', 'doctor'].includes(args[0] ?? '') ? [args[0]!, '--local', ...args.slice(1)] : args)],
+    {
+      cwd: workDir,
+      env: childEnv,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    },
+  );
   child.stdin!.end(stdin ?? '');
   return child;
 }
@@ -88,6 +92,38 @@ function waitForPids(child: ChildProcess): Promise<{ leader: number; grandchild:
     child.stdout!.on('data', onData);
     child.on('close', () => reject(new Error(`cli exited before the harness started: ${buffered}`)));
   });
+}
+
+async function waitForMarker(path: string): Promise<number> {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    try {
+      const value = Number(await readFile(path, 'utf8'));
+      if (value > 0) return value;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`fake harness did not create ${path}`);
+}
+
+async function waitForBufferedOutput(child: ChildProcess): Promise<void> {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    if (child.stdout!.readableLength >= child.stdout!.readableHighWaterMark) return;
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error('CLI exited before stdout filled');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error('CLI stdout never filled');
+}
+
+function cleanupPipeTest(child: ChildProcess, harnessPid?: number): void {
+  child.kill('SIGKILL');
+  reap(harnessPid);
+  child.stdin!.destroy();
+  child.stdout!.destroy();
+  child.stderr!.destroy();
 }
 
 describe('hbridge run: exit codes', () => {
@@ -351,29 +387,39 @@ describe('hbridge run: prompt and argv', () => {
 
 describe('hbridge run: bounded streaming output', () => {
   it('a paused pipe overflows the finite replay budget then reports the final result when resumed', {
-    timeout: 10000,
+    timeout: 25000,
   }, async () => {
-    const child = spawnCli(['run', '-a', 'claude', 'hi'], { fake: { FAKE_MODE: 'volume', FAKE_RECORDS: '20000' } });
+    const ready = join(workDir, 'overflow-ready');
+    const child = spawnCli(['run', '-a', 'claude', 'hi'], {
+      fake: { FAKE_MODE: 'volume', FAKE_RECORDS: '20000', FAKE_READY_FILE: ready },
+    });
     let stderr = '';
     child.stderr!.on('data', (chunk) => {
       stderr += String(chunk);
     });
     const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
     const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
-    // No stdout reader: the OS pipe fills and CLI write() must wait rather than accumulating the whole transcript.
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    let stdout = '';
-    child.stdout!.on('data', (chunk) => {
-      stdout += String(chunk);
-    });
-    const code = await exited;
-    await closed;
-    assert.equal(code, 1, stderr);
-    const final = parseLines(stdout).at(-1);
-    assert.equal(final?.type, 'done');
-    if (final?.type !== 'done') assert.fail('missing final result');
-    assert.equal(final.result.error?.kind, 'event_overflow');
-    assert.ok(Buffer.byteLength(stdout) < 10 * 1024 * 1024, 'unbounded CLI output buffering');
+    let harnessPid: number | undefined;
+    try {
+      harnessPid = await waitForMarker(ready);
+      // Keep stdout unread until the finite replay budget has stopped the producer. Startup speed cannot
+      // shorten the blocked interval; the final assertion distinguishes overflow from a normal producer exit.
+      assert.ok(await waitForDeath(harnessPid, 10000), 'overflow did not stop the harness');
+      let stdout = '';
+      child.stdout!.on('data', (chunk) => {
+        stdout += String(chunk);
+      });
+      const code = await exited;
+      await closed;
+      assert.equal(code, 1, stderr);
+      const final = parseLines(stdout).at(-1);
+      assert.equal(final?.type, 'done');
+      if (final?.type !== 'done') assert.fail('missing final result');
+      assert.equal(final.result.error?.kind, 'event_overflow');
+      assert.ok(Buffer.byteLength(stdout) < 10 * 1024 * 1024, 'unbounded CLI output buffering');
+    } finally {
+      cleanupPipeTest(child, harnessPid);
+    }
   });
 
   it('a reader closing the pipe cancels the agent and exits without an EPIPE crash', { timeout: 10000 }, async () => {
@@ -383,49 +429,70 @@ describe('hbridge run: bounded streaming output', () => {
       stderr += String(chunk);
     });
     const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-    const pids = await waitForPids(child);
+    let pids: { leader: number; grandchild: number } | undefined;
     try {
+      pids = await waitForPids(child);
       child.stdout!.destroy();
       assert.equal(await exited, 130, stderr);
       assert.doesNotMatch(stderr, /Unhandled|EPIPE/);
       assert.ok(await waitForDeath(pids.leader));
       assert.ok(await waitForDeath(pids.grandchild));
     } finally {
-      reap(pids.leader);
-      reap(pids.grandchild);
+      cleanupPipeTest(child, pids?.leader);
+      reap(pids?.grandchild);
     }
   });
 
-  it('SIGINT releases a blocked drain and still cleans up execution', { timeout: 10000 }, async () => {
+  it('SIGINT releases a blocked drain and still cleans up execution', { timeout: 25000 }, async () => {
+    const ready = join(workDir, 'drain-ready');
+    const progress = join(workDir, 'drain-progress');
     const child = spawnCli(['run', '-a', 'claude', 'hi'], {
-      fake: { FAKE_MODE: 'volume', FAKE_RECORDS: '200000', FAKE_VOLUME_BATCH_DELAY_MS: '5' },
+      fake: {
+        FAKE_MODE: 'volume',
+        FAKE_RECORDS: '200000',
+        FAKE_VOLUME_BATCH_DELAY_MS: '5',
+        FAKE_READY_FILE: ready,
+        FAKE_PROGRESS_FILE: progress,
+        FAKE_PAUSE_AFTER_PROGRESS: '1',
+      },
     });
     let stderr = '';
     child.stderr!.on('data', (chunk) => {
       stderr += String(chunk);
     });
     const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    child.kill('SIGINT');
-    assert.equal(await exited, 130, stderr);
-    child.stdout!.destroy();
+    let harnessPid: number | undefined;
+    try {
+      harnessPid = await waitForMarker(ready);
+      // More than 2 MiB has reached the bridge while its output remains unread, well past pipe buffering.
+      await waitForMarker(progress);
+      await waitForBufferedOutput(child);
+      child.kill('SIGINT');
+      assert.equal(await exited, 130, stderr);
+      assert.ok(await waitForDeath(harnessPid), 'harness survived interrupted output');
+    } finally {
+      cleanupPipeTest(child, harnessPid);
+    }
   });
 });
 
 for (const format of ['json', 'text']) {
-  it(`SIGINT also releases blocked final ${format} output`, { timeout: 10000 }, async () => {
+  it(`SIGINT also releases blocked final ${format} output`, { timeout: 25000 }, async () => {
+    const ready = join(workDir, `final-${format}-ready`);
     const child = spawnCli(['run', '-a', 'claude', '-f', format, 'hi'], {
-      fake: { FAKE_TEXT_SIZE: String(1024 * 1024) },
+      fake: { FAKE_TEXT_SIZE: String(1024 * 1024), FAKE_READY_FILE: ready },
     });
     const exited = new Promise<number | null>((resolve) => child.once('exit', resolve));
     child.stderr!.resume();
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    child.kill('SIGINT');
+    let harnessPid: number | undefined;
     try {
+      harnessPid = await waitForMarker(ready);
+      assert.ok(await waitForDeath(harnessPid, 10000), 'final-output producer did not finish');
+      await waitForBufferedOutput(child);
+      child.kill('SIGINT');
       assert.equal(await exited, 130);
     } finally {
-      child.stdout!.destroy();
-      child.kill('SIGKILL');
+      cleanupPipeTest(child, harnessPid);
     }
   });
 }

@@ -35,6 +35,7 @@ export interface AgentRun extends AsyncIterable<AgentEvent> {
  * Iterate it for events (single consumer), or just await `result`.
  * Unread events replay within eventBufferBytes; overflow stops execution with an explicit error.
  * Closing the iterator releases replay storage without aborting execution.
+ * Runs in Docker by default; sandbox: false explicitly selects local execution.
  */
 export function run(spec: RunSpec): AgentRun {
   return runSnapshot(snapshotRunSpec(spec));
@@ -54,7 +55,7 @@ export function runSnapshot(snapshot: RunSnapshot): AgentRun {
   };
 }
 
-/** Parses the complete protocol and enforces normal run policies without retaining replay events. */
+/** Parses the complete protocol without replay events. Docker by default; sandbox: false selects local execution. */
 export function runToCompletion(spec: RunSpec): Promise<RunResult> {
   const snapshot = snapshotRunSpec(spec);
   return execute(snapshot.spec, undefined, new AbortController().signal, snapshot.error, snapshot.origin);
@@ -113,10 +114,12 @@ async function execute(
     const baseEnv = buildChildEnv(process.env, { allowApiKeys: resolved.allowApiKeys === true, extra: resolved.env });
     const childEnv = { ...baseEnv, ...invocation.env };
     // Resolved once, so the login check and the run cannot end up executing different binaries.
-    const hostBin = resolveExecutable(
-      resolved.bin ?? (process.env[`LLMB_${resolved.harness.toUpperCase()}_BIN`] || resolved.harness),
-      childEnv.PATH,
-    );
+    const hostBin = resolved.sandbox
+      ? resolved.harness
+      : resolveExecutable(
+          resolved.bin ?? (process.env[`LLMB_${resolved.harness.toUpperCase()}_BIN`] || resolved.harness),
+          childEnv.PATH,
+        );
     const forwardEnv = resolved.sandbox ? namesToForward(resolved, childEnv) : [];
 
     resources.assertActive();

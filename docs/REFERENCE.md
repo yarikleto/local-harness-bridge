@@ -20,19 +20,35 @@ your own **subscriptions** (claude.ai, ChatGPT) by default, with API-key executi
 
 - A CLI that prints one normalized JSON event per line, so any language can drive it.
 - A TypeScript library with the same runs as async iterables, plus a concurrency pool.
-- An optional Docker sandbox that keeps agents off the host, and git worktrees that keep parallel agents off each
-  other's files.
+- Docker execution by default, with explicit local execution when wanted, and git worktrees that keep parallel
+  agents off each other's files.
 
 ## Requirements
 
 - Node.js ≥ 22.18 (runs TypeScript natively; no runtime dependencies)
-- `claude` and/or `codex` installed and logged in with a subscription: `claude auth login`, `codex login`
-- Docker, for the sandbox (optional)
+- A POSIX system such as macOS or Linux; Windows is unsupported
+- A running Docker daemon for default execution
+- An agent image built with `hbridge docker build` and a subscription login inside its Docker home
 
 ```bash
-npm ci && npm link        # from the cloned repository; builds dist/ and puts `hbridge` on PATH
-hbridge doctor               # versions, logins, and whether a login would bill the API
+npm ci && npm link            # from the cloned repository; builds dist/ and puts `hbridge` on PATH
+hbridge docker build         # includes claude and codex; no host provider installation required
+hbridge docker login codex   # or: hbridge docker login claude
+hbridge doctor               # Docker/image checks, provider versions, and subscription login status
 ```
+
+Default runs need no host provider installation or login. The image build uses the Dockerfile's pinned provider
+versions without probing host provider CLIs. Build and login happen explicitly before running agents; a missing
+image or unavailable Docker fails without falling back to the host. The default image is built locally, never
+pulled during a run.
+
+For optional host execution, install and log in to `claude` and/or `codex` on the host (`claude auth login`,
+`codex login`), then use `hbridge doctor --local` and `hbridge run --local ...`.
+The library's `doctor()` also defaults to Docker diagnostics. Pass `false` as its second argument for host
+diagnostics: `doctor(undefined, false)` or `doctor(['claude'], false)`. A Docker sandbox object as the second
+argument selects its home/image; `doctorDocker()` remains available as an explicit Docker utility.
+The CLI's `hbridge doctor` defaults to Docker diagnostics, with `--home` and `--image` selecting its environment.
+Docker diagnostics inspect the image's providers without probing host provider binaries.
 
 Host and Docker diagnostics use the same provider status interpretation and required-flag
 checks. Diagnostics always read fresh login status rather than the run cache. A stored
@@ -68,8 +84,13 @@ hbridge profiles                                                 # profiles from
 | `-f, --format jsonl\|json\|text` | event stream, final result object, or final answer only |
 | `--raw` | include each harness line as `raw` in JSONL events |
 | `--config <file>` | config file layered over `~/.config/llm-bridge/config.json` |
-| `--docker`, `--home`, `--image` | run in the Docker sandbox |
+| `--local` | explicitly run on the host; conflicts with `--docker`, `--home`, and `--image` |
+| `--docker`, `--home`, `--image` | explicitly select Docker (the default), its persistent home, or its image; override a local profile |
 | `-- <args>` | passed to the harness unchanged, see below |
+
+Runs use Docker unless `--local` or a profile's `"sandbox": false` explicitly selects host execution.
+There is no automatic host fallback. Explicit `--docker`, `--home`, or `--image` selects Docker even when a profile
+sets `sandbox: false`.
 
 The prompt comes from the arguments or from stdin. A prompt starting with `-` has to come from stdin.
 
@@ -157,7 +178,7 @@ login when it sees the conflict.
 | `edit` | `acceptEdits`: file edits and simple file commands (`touch`, `mkdir`, `rm`) in the workspace; other commands and writes outside it are denied | `-s workspace-write`; writable roots are the workspace and a per-run `TMPDIR` | `bypassPermissions`; the workspace is mounted read-write | no codex sandbox; the workspace is mounted read-write |
 | `full` | `bypassPermissions` | no sandbox, no approvals | `bypassPermissions` | no codex sandbox |
 
-- Host runs are not isolated: an agent with `edit` or `full` can change anything the workspace's files can reach,
+- Explicit local runs (`--local` / `sandbox: false`) are not isolated: an agent with `edit` or `full` can change anything the workspace's files can reach,
   including the repository's `.git` (hooks run on your next git command).
 - On the host, `read-only` claude still runs Bash commands your own settings allow-list, and `read-only` codex still
   starts the MCP servers from your codex config. Use the Docker sandbox to enforce workspace access through mounts.
@@ -166,12 +187,16 @@ login when it sees the conflict.
 
 ## Docker sandbox
 
+Docker is the default for CLI and library runs. Build the image and sign in before the first run.
+`--docker` remains an explicit selector; `--home` and `--image` also select Docker. Docker failures and missing
+images never trigger host execution.
+
 ```bash
-hbridge docker build                 # builds the llmb-agent image with the claude and codex versions the host runs
+hbridge docker build                 # builds llmb-agent with the Dockerfile's pinned provider versions
 hbridge docker login claude          # one-time, interactive; stored in the "default" home volume
 hbridge docker login codex           # device-code login
-hbridge doctor --docker
-hbridge run --docker -a codex -p edit -C ~/proj "Make the tests pass"
+hbridge doctor
+hbridge run -a codex -p edit -C ~/proj "Make the tests pass"
 ```
 
 - Each run is a fresh container, created and then started attached, removed when it ends. Aborts and timeouts remove
@@ -239,6 +264,15 @@ This cleanup assumes the managed directory is trusted: it does not use ownership
 concurrent hostile replacement of the root, its ancestors, or entries during deletion.
 
 ## Library
+
+`run()`, `runToCompletion()`, and `pool.run()` use `{ kind: 'docker' }` when `sandbox` is omitted.
+Customize Docker with `sandbox: { kind: 'docker', home: 'coder', image: 'my-agent' }`.
+Use `sandbox: false` to explicitly execute the installed host CLI.
+Prepare the image and its login first with the CLI's Docker commands. There is no automatic host fallback.
+
+**Migration:** omitting `sandbox` previously selected host execution. Existing applications that intentionally
+need the host must now pass `sandbox: false`; otherwise, build the image and log in inside Docker.
+CLI callers make the equivalent choice with `--local`.
 
 ```ts
 import { run, createPool, createWorktree } from 'harness-bridge';
@@ -333,10 +367,14 @@ or `LLMB_CONFIG`. Nothing is read from the working directory, so a repository ca
   "defaults": { "timeoutMs": 1800000 },
   "profiles": {
     "reviewer": { "harness": "claude", "model": "opus", "permission": "read-only", "systemPrompt": "Review only; do not edit." },
-    "coder": { "harness": "codex", "effort": "high", "permission": "edit", "sandbox": { "kind": "docker", "home": "coder" } }
+    "coder": { "harness": "codex", "effort": "high", "permission": "edit", "sandbox": { "kind": "docker", "home": "coder" } },
+    "local-reviewer": { "harness": "codex", "permission": "read-only", "sandbox": false }
   }
 }
 ```
+
+An omitted `sandbox` uses Docker. `"sandbox": false` explicitly opts a profile into host execution;
+`--local` selects the host, while `--docker`, `--home`, or `--image` selects Docker over a local profile.
 
 `cwd`, `addDirs`, `sandbox.mounts`, a `schema` path and a path-like `bin` resolve against the config file's directory.
 Unknown keys (including inside `sandbox`) and wrong types are errors.

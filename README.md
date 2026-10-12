@@ -5,7 +5,7 @@
 **Claude Code and Codex. One interface. Your own subscriptions.**
 
 Run coding agents from scripts, services, and TypeScript applications.
-Stream a common event format, manage concurrent runs, and add Docker isolation when you need it.
+Stream a common event format, manage concurrent runs, and run agents in Docker by default.
 
 [![Node.js >=22.18](https://img.shields.io/badge/Node.js-%E2%89%A522.18-339933?style=flat-square)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-ESM-3178C6?style=flat-square)](src/index.ts)
@@ -17,7 +17,8 @@ Stream a common event format, manage concurrent runs, and add Docker isolation w
 
 ---
 
-`harness-bridge` wraps the locally installed `claude` and `codex` CLIs. The short command is **`hbridge`**.
+`harness-bridge` wraps the `claude` and `codex` CLIs in Docker containers. The short command is **`hbridge`**.
+Local execution is available when you explicitly choose it.
 It uses subscription authentication by default and requires an explicit opt-in for API keys.
 
 | Capability | What you get |
@@ -25,12 +26,13 @@ It uses subscription authentication by default and requires an explicit opt-in f
 | **Common interface** | Shared run options and normalized JSONL events for both providers |
 | **Streaming or final results** | Async event iteration in TypeScript; JSONL, JSON, or text from the CLI |
 | **Run management** | Cancellation, timeouts, session resume, structured output, and a concurrency pool |
-| **Workspace isolation** | Optional Docker containers and managed Git worktrees for parallel tasks |
+| **Workspace isolation** | Docker containers by default and managed Git worktrees for parallel tasks |
 
 ## Quickstart
 
-You need **Node.js 22.18+**, a POSIX system such as macOS or Linux, and at least one supported provider CLI.
-Windows is currently unsupported. Docker is optional.
+You need **Node.js 22.18+**, a POSIX system such as macOS or Linux, and a running **Docker** daemon.
+Windows is currently unsupported. The agent image includes both provider CLIs; host provider installations and logins
+are only needed for optional local execution.
 
 Install from this repository with a GitHub account that has access:
 
@@ -42,18 +44,20 @@ npm link
 ```
 
 `npm ci` builds the package; `npm link` makes `hbridge` available on your path.
-Sign in to the provider you want to use, then check the setup:
+Build the agent image and sign in to the provider inside its persistent Docker home, then check the setup:
 
 ```bash
-# Choose one or both providers after installing their CLI.
-claude auth login
-codex login
+# Build once, then choose one or both providers.
+hbridge docker build
+hbridge docker login codex
+# hbridge docker login claude
 
 hbridge doctor
-hbridge run -a claude -C "$PWD" -f text "Summarize this repository"
+hbridge run -a codex -C "$PWD" -f text "Summarize this repository"
 ```
 
-`doctor` reports provider versions, login status, and compatibility problems.
+`doctor` checks Docker, the agent image, provider versions, login status, and compatibility problems.
+Runs never fall back to host execution when Docker is unavailable or the image is missing.
 See the [reference](docs/REFERENCE.md#requirements) for diagnostics and authentication details.
 
 ## Use the CLI
@@ -73,7 +77,7 @@ hbridge run -a claude --resume "$SESSION_ID" -f text "Explain your findings"
 ```
 
 Permissions default to `read-only`; `edit` and `full` are explicit choices.
-On the host, these levels rely on the provider's controls. Docker adds filesystem mount isolation.
+Docker enforces filesystem access through mounts. Opt-in host runs rely on the provider's controls.
 The [permission matrix](docs/REFERENCE.md#permission-levels) explains the boundaries and caveats.
 
 The event stream covers text, reasoning, tool calls, usage, errors, and one final `done` result.
@@ -113,22 +117,23 @@ if (isSuccessfulResult(result)) {
 }
 ```
 
+This run uses Docker without a `sandbox` option. Build the image and log in as shown in the quickstart first.
+Set `sandbox: { kind: 'docker', home: 'reviewer' }` to select a separate persistent home.
+
 Call `job.abort()` to cancel. Use `runToCompletion()` for a final result without retaining events,
 or `createPool()` to limit total and per-provider concurrency.
 The [library reference](docs/REFERENCE.md#library) covers event limits, cleanup outcomes, and result handling.
 
-## Optional Docker and worktrees
+## Docker homes and worktrees
 
-Build a local agent image and sign in inside its persistent home volume:
+Each run uses a fresh Docker container, while its named home stores logins and sessions.
+Use separate homes when you want separate identities:
 
 ```bash
-hbridge docker build
-hbridge docker login codex
-hbridge doctor --docker
-hbridge run --docker -a codex -p edit -C "$PWD" "Make the tests pass"
+hbridge docker login codex --home coder
+hbridge run --home coder -a codex -p edit -C "$PWD" "Make the tests pass"
 ```
 
-Each Docker run uses a fresh container, while the named home stores logins and sessions.
 For parallel tasks, give each agent its own worktree:
 
 ```bash
@@ -139,6 +144,23 @@ hbridge worktree ls "$PWD"
 Use the returned worktree path as the run's `cwd`.
 Read the [Docker guide](docs/REFERENCE.md#docker-sandbox) and [worktree guide](docs/REFERENCE.md#worktrees)
 for mount rules, separate homes, cleanup, and removal commands.
+
+## Optional local execution
+
+To run directly on your host, install the provider CLI and sign in there, then opt in with `--local`:
+
+```bash
+# After installing the provider CLI:
+codex login
+hbridge doctor --local
+hbridge run --local -a codex -C "$PWD" -f text "Summarize this repository"
+```
+
+For TypeScript, pass `sandbox: false` to `run()`, `runToCompletion()`, or `pool.run()`.
+Profiles can also set `"sandbox": false`. The `--local` flag conflicts with `--docker`, `--home`, and `--image`.
+
+**Migration:** runs that previously omitted `sandbox` or Docker flags now use Docker. Build the image and sign in
+inside Docker, or add `sandbox: false` / `--local` to keep intentional host execution.
 
 ## Authentication and configuration
 

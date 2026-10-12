@@ -5,8 +5,8 @@ export type Harness = (typeof HARNESSES)[number];
  * Requested harness-neutral permission level, mapped by each adapter onto native flags.
  * - read-only: may read files, may not edit or run mutating commands
  * - edit:      may edit files inside the workspace
- * - full:      no approvals and no sandbox
- * Host levels use provider controls, not an independent OS boundary. Claude host read-only
+ * - full:      no provider approvals or provider sandbox restrictions
+ * Docker still contains full-permission runs. Explicit host runs use provider controls, not an independent OS boundary. Claude host read-only
  * can still execute Bash allowed by user settings; Docker mounts enforce filesystem access.
  */
 export const PERMISSIONS = ['read-only', 'edit', 'full'] as const;
@@ -49,10 +49,10 @@ export interface RunSpec {
   requireSubscription?: boolean;
   /** Appended verbatim to the harness argv. */
   extraArgs?: string[];
-  /** Binary path or name; defaults to `$LLMB_<HARNESS>_BIN` or the harness name. Ignored inside a sandbox. */
+  /** Local binary path or name when sandbox is false; defaults to `$LLMB_<HARNESS>_BIN` or the harness name. */
   bin?: string;
-  /** Run the harness inside a container instead of on the host. */
-  sandbox?: DockerSandbox;
+  /** Docker by default. Supply options to customize the container, or false to explicitly run locally. */
+  sandbox?: DockerSandbox | false;
   /** Retained live at submission; aborting this signal cancels the owned job. */
   signal?: AbortSignal;
 }
@@ -203,7 +203,12 @@ export interface Invocation {
 }
 
 /** A spec after defaults are applied; adapters never see an unset permission or billing requirement. */
-export type ResolvedSpec = RunSpec & { permission: Permission; requireSubscription: boolean };
+export type ResolvedSpec = Omit<RunSpec, 'sandbox'> & {
+  permission: Permission;
+  requireSubscription: boolean;
+  /** Docker options after defaults are applied; absent only for an explicit local run. */
+  sandbox?: DockerSandbox;
+};
 
 /** Compatibility implementation contract; no public custom-adapter registration is provided. */
 export interface Adapter {

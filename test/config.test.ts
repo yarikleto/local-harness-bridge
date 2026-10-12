@@ -231,3 +231,24 @@ describe('config: sandbox and bin', () => {
     });
   });
 });
+
+it('config retains explicit local selection and permits Docker/local overrides', async () => {
+  await withTempDir(async (dir) => {
+    const path = join(dir, 'c.json');
+    await writeFile(
+      path,
+      JSON.stringify({
+        profiles: {
+          local: { harness: 'codex', sandbox: false },
+          docker: { harness: 'codex', sandbox: { kind: 'docker', home: 'profile' } },
+        },
+      }),
+    );
+    const { config } = await loadConfig([path]);
+    assert.equal((await resolveSpec(config, 'local', { prompt: 'hello' })).sandbox, false);
+    assert.deepEqual((await resolveSpec(config, 'local', { prompt: 'hello', sandbox: { kind: 'docker' } })).sandbox, {
+      kind: 'docker',
+    });
+    assert.equal((await resolveSpec(config, 'docker', { prompt: 'hello', sandbox: false })).sandbox, false);
+  });
+});

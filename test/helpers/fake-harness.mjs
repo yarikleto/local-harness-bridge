@@ -98,6 +98,8 @@ const stdin = await readStdin();
 if (env.FAKE_DUMP) {
   writeFileSync(env.FAKE_DUMP, JSON.stringify({ argv: process.argv.slice(2), env, cwd: process.cwd(), stdin }));
 }
+// Opt-in sidecars synchronize pipe tests without consuming the stdout they intentionally leave blocked.
+if (env.FAKE_READY_FILE) writeFileSync(env.FAKE_READY_FILE, String(process.pid));
 
 switch (mode) {
   case 'ok':
@@ -120,10 +122,21 @@ switch (mode) {
     emitInit();
     if (env.FAKE_VOLUME_DELAY_MS) await sleep(Number(env.FAKE_VOLUME_DELAY_MS));
     const payload = '🧩'.repeat(Number(env.FAKE_PAYLOAD_SIZE ?? 256));
+    let writtenBytes = 0;
+    let progressReported = false;
     for (let index = 0; index < Number(env.FAKE_RECORDS ?? 10000); index++) {
       if (env.FAKE_VOLUME_BATCH_DELAY_MS && index % 32 === 0) await sleep(Number(env.FAKE_VOLUME_BATCH_DELAY_MS));
       const line = JSON.stringify({ type: 'fake_progress', index, payload }) + '\n';
       if (!process.stdout.write(line)) await new Promise((resolve) => process.stdout.once('drain', resolve));
+      writtenBytes += Buffer.byteLength(line);
+      if (env.FAKE_PROGRESS_FILE && !progressReported && writtenBytes >= 2 * 1024 * 1024) {
+        writeFileSync(env.FAKE_PROGRESS_FILE, String(writtenBytes));
+        progressReported = true;
+        if (env.FAKE_PAUSE_AFTER_PROGRESS === '1') {
+          hangForever();
+          await new Promise(() => {});
+        }
+      }
     }
     emitAnswer('volume complete');
     break;

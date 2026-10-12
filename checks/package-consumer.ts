@@ -59,7 +59,10 @@ const completion: Promise<RunResult> = runToCompletion(spec);
 const options: PoolOptions = { concurrency: 1, perHarness: { claude: 1 } };
 const pool: Pool = createPool(options);
 const config: BridgeConfig = { defaults: {}, profiles: {} };
-const profile: Profile = { harness: 'codex' };
+const profile: Profile = { harness: 'codex', sandbox: false };
+const localSpec: RunSpec = { ...spec, sandbox: false };
+const dockerSpec: RunSpec = { ...spec, sandbox: { kind: 'docker', home: 'reviewer' } };
+void [localSpec, dockerSpec];
 const resolved: Promise<RunSpec> = resolveSpec(config, undefined, spec);
 
 // Compile-only coverage of every existing root declaration, including implementation contracts.

@@ -13,7 +13,7 @@ const RUN_TIMEOUT_MS = 180_000;
 
 async function collect(spec: Omit<RunSpec, 'harness' | 'model'>): Promise<{ events: AgentEvent[]; result: RunResult }> {
   const events: AgentEvent[] = [];
-  const agentRun = run({ harness: 'claude', model: MODEL, timeoutMs: RUN_TIMEOUT_MS, ...spec });
+  const agentRun = run({ sandbox: false, harness: 'claude', model: MODEL, timeoutMs: RUN_TIMEOUT_MS, ...spec });
   for await (const event of agentRun) events.push(event);
   return { events, result: await agentRun.result };
 }

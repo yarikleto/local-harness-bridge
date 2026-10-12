@@ -90,8 +90,8 @@ it('pool owns queued nested data, harness accounting and copied caps', async () 
   spec.env!.MARK = 'changed';
   spec.addDirs![0] = 'changed';
   spec.extraArgs![0] = 'changed';
-  spec.sandbox!.mounts![0] = 'changed';
-  spec.sandbox!.dockerArgs![0] = 'changed';
+  (spec.sandbox as Exclude<RunSpec['sandbox'], false | undefined>).mounts![0] = 'changed';
+  (spec.sandbox as Exclude<RunSpec['sandbox'], false | undefined>).dockerArgs![0] = 'changed';
   schema.properties.value.enum[0] = 'changed';
   options.perHarness.claude = 0;
   options.concurrency = 0;
@@ -190,4 +190,18 @@ it('pool snapshots preserve invalid environment and signal inputs for validation
     assert.equal(result.error?.kind, 'invalid_spec');
     assert.equal(pool.active, 0);
   }
+});
+
+it('a queued run retains its explicit local selection when the caller switches to Docker', async () => {
+  const { pool, started, finish } = controlledPool({ concurrency: 1, perHarness: { claude: 1 } });
+  const first = pool.run({ harness: 'claude', prompt: 'first' });
+  const spec: RunSpec = { harness: 'claude', prompt: 'local', sandbox: false };
+  const queued = pool.run(spec);
+  spec.sandbox = { kind: 'docker' };
+  assert.equal(started.length, 1);
+  finish[0]!();
+  await first.result;
+  assert.equal(started[1]!.spec.sandbox, false);
+  finish[1]!();
+  await queued.result;
 });
