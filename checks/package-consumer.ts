@@ -50,7 +50,7 @@ import {
   type SuccessfulRunResult,
   type FailedRunResult,
   type CleanupIssue,
-} from 'cli-llm-bridge';
+} from 'harness-bridge';
 
 const spec: RunSpec = { harness: 'claude', prompt: 'hello', permission: 'read-only' };
 const agent: AgentRun = run(spec);

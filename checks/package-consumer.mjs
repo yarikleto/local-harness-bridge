@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import * as bridge from 'cli-llm-bridge';
+import * as bridge from 'harness-bridge';
 
 const existingExports = [
   'run',

@@ -1,16 +1,16 @@
 {
-  "name": "cli-llm-bridge",
+  "name": "harness-bridge",
   "version": "0.2.0",
   "description": "One interface for spawning subscription-backed coding agents (Claude Code, Codex) from other programs",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yarikleto/cli-llm-bridge.git"
+    "url": "git+https://github.com/yarikleto/harness-bridge.git"
   },
-  "homepage": "https://github.com/yarikleto/cli-llm-bridge#readme",
+  "homepage": "https://github.com/yarikleto/harness-bridge#readme",
   "bugs": {
-    "url": "https://github.com/yarikleto/cli-llm-bridge/issues"
+    "url": "https://github.com/yarikleto/harness-bridge/issues"
   },
   "engines": {
     "node": ">=22.18"

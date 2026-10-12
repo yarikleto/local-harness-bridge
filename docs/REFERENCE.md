@@ -1,4 +1,4 @@
-# CLI LLM Bridge — reference
+# Harness Bridge — reference
 
 [← Back to README](../README.md)
 
@@ -241,7 +241,7 @@ concurrent hostile replacement of the root, its ancestors, or entries during del
 ## Library
 
 ```ts
-import { run, createPool, createWorktree } from 'cli-llm-bridge';
+import { run, createPool, createWorktree } from 'harness-bridge';
 
 const agentRun = run({ harness: 'claude', prompt: 'List the TODOs', cwd: '/repo', model: 'haiku' });
 for await (const event of agentRun) console.log(event.type);
@@ -295,7 +295,7 @@ A long-lived host should handle `SIGINT`/`SIGTERM`
 itself (abort its runs, then exit): the cleanup hook runs on `process.exit`, not when the process dies from an
 unhandled signal.
 
-The supported ESM import is the package root, `cli-llm-bridge`; source/subpath imports are internal. Existing root
+The supported ESM import is the package root, `harness-bridge`; source/subpath imports are internal. Existing root
 exports are retained for compatibility. Exported parser/adapter interfaces describe implementation contracts;
 there is no public adapter registration API. The public TypeScript definitions are available in [src/types.ts](../src/types.ts).
 
@@ -303,7 +303,7 @@ Version 0.2.0 adds `SuccessfulRunResult`, `FailedRunResult`, and `isSuccessfulRe
 for narrowing while preserving the existing assignable `RunResult` interface and Adapter signatures:
 
 ```ts
-import { isSuccessfulResult, type RunResult } from 'cli-llm-bridge';
+import { isSuccessfulResult, type RunResult } from 'harness-bridge';
 function display(result: RunResult) {
   if (isSuccessfulResult(result)) return result.text; // ok: true; error and cleanupIssues absent
   return result.error?.message ?? result.cleanupIssues?.[0]?.message ?? 'Run failed';

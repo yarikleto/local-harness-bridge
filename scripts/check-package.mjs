@@ -29,7 +29,7 @@ try {
   await mkdir(join(scratch, 'node_modules'), { recursive: true });
   // Extract the actual publish artifact, without contacting a registry or invoking install hooks.
   execute('tar', ['-xzf', join(scratch, packed.filename), '-C', join(scratch, 'node_modules')]);
-  await rename(join(scratch, 'node_modules/package'), join(scratch, 'node_modules/cli-llm-bridge'));
+  await rename(join(scratch, 'node_modules/package'), join(scratch, 'node_modules/harness-bridge'));
   await copyFile(join(root, 'checks/package-consumer.ts'), join(scratch, 'consumer.ts'));
   await copyFile(join(root, 'checks/package-consumer.mjs'), join(scratch, 'consumer.mjs'));
   await writeFile(
@@ -50,7 +50,7 @@ try {
   );
   execute(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json']);
   process.stdout.write(execute(process.execPath, ['consumer.mjs']));
-  const installed = join(scratch, 'node_modules/cli-llm-bridge');
+  const installed = join(scratch, 'node_modules/harness-bridge');
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   assert.equal(manifest.engines.node, '>=22.18');
   assert.match(execute(process.execPath, [join(installed, manifest.bin.llmb), '--help']), /Usage:\s+llmb run/);

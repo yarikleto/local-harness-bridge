@@ -1,6 +1,6 @@
 <div align="center">
 
-# CLI LLM Bridge
+# Harness Bridge
 
 **Claude Code and Codex. One interface. Your own subscriptions.**
 
@@ -17,7 +17,7 @@ Stream a common event format, manage concurrent runs, and add Docker isolation w
 
 ---
 
-`cli-llm-bridge` wraps the locally installed `claude` and `codex` CLIs. The short command is **`llmb`**.
+`harness-bridge` wraps the locally installed `claude` and `codex` CLIs. The short command is **`llmb`**.
 It uses subscription authentication by default and requires an explicit opt-in for API keys.
 
 | Capability | What you get |
@@ -35,8 +35,8 @@ Windows is currently unsupported. Docker is optional.
 Install from this repository with a GitHub account that has access:
 
 ```bash
-git clone https://github.com/yarikleto/cli-llm-bridge.git
-cd cli-llm-bridge
+git clone https://github.com/yarikleto/harness-bridge.git
+cd harness-bridge
 npm ci
 npm link
 ```
@@ -85,13 +85,13 @@ See [all CLI options and exit codes](docs/REFERENCE.md#cli) and the [event contr
 In another Node.js project, install the built checkout as a local dependency:
 
 ```bash
-npm install /absolute/path/to/cli-llm-bridge
+npm install /absolute/path/to/harness-bridge
 ```
 
 The package exposes an ESM library with TypeScript declarations:
 
 ```ts
-import { isSuccessfulResult, run } from 'cli-llm-bridge';
+import { isSuccessfulResult, run } from 'harness-bridge';
 
 const job = run({
   harness: 'codex',
