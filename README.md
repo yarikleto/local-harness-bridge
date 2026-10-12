@@ -160,6 +160,8 @@ Docker homes, permissions, configuration, and cleanup behavior.
 
 ## Development
 
+Read [AGENTS.md](AGENTS.md) for architecture boundaries, clean code conventions, and required checks.
+
 ```bash
 # Core only: no JavaScript tooling.
 cargo test --manifest-path core/Cargo.toml --locked
