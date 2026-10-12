@@ -26,19 +26,19 @@ import {
 } from './types.ts';
 import { createWorktree, listWorktrees, pruneWorktrees, removeWorktree, WorktreeError } from './worktree.ts';
 
-const USAGE = `llmb — run Claude Code / Codex through your own subscription
+const USAGE = `hbridge — run Claude Code / Codex through your own subscription
 
 Usage:
-  llmb run [options] [prompt...] [-- harness-args...]
-  llmb doctor [--json] [--docker [--home <name>] [--image <name>]]
-  llmb profiles [--json] [--config <file>]
-  llmb docker build [--image <name>]
-  llmb docker login <claude|codex> [--home <name>] [--image <name>]
-  llmb docker gc
-  llmb worktree add <repo> [--branch <name>] [--base <ref>] [--name <label>]
-  llmb worktree ls <repo>
-  llmb worktree rm <repo> <path> [--delete-branch] [--force]
-  llmb worktree prune <repo>
+  hbridge run [options] [prompt...] [-- harness-args...]
+  hbridge doctor [--json] [--docker [--home <name>] [--image <name>]]
+  hbridge profiles [--json] [--config <file>]
+  hbridge docker build [--image <name>]
+  hbridge docker login <claude|codex> [--home <name>] [--image <name>]
+  hbridge docker gc
+  hbridge worktree add <repo> [--branch <name>] [--base <ref>] [--name <label>]
+  hbridge worktree ls <repo>
+  hbridge worktree rm <repo> <path> [--delete-branch] [--force]
+  hbridge worktree prune <repo>
 
 The prompt is read from stdin when no prompt argument is given (or it is "-").
 A prompt that starts with "-" has to come from stdin.
@@ -63,7 +63,7 @@ Run options:
                                  text:  the final answer only
       --raw                      include each harness line as "raw" in jsonl events
       --config <file>            extra config file layered on top of ~/.config/llm-bridge/config.json
-      --docker                   run inside a container (see "llmb docker build")
+      --docker                   run inside a container (see "hbridge docker build")
       --home <name>              docker home volume: logins, settings, sessions (default: default)
       --image <name>             docker image (default: llmb-agent)
 
@@ -96,7 +96,7 @@ async function main(argv: string[]): Promise<number> {
       process.stdout.write(USAGE);
       return command === undefined ? EXIT.usage : EXIT.ok;
     default:
-      process.stderr.write(`llmb: unknown command "${command}"\n\n${USAGE}`);
+      process.stderr.write(`hbridge: unknown command "${command}"\n\n${USAGE}`);
       return EXIT.usage;
   }
 }
@@ -159,9 +159,9 @@ function parseRunArgs(args: string[]) {
     // parseArgs suggests '--' for dash-leading positionals, but here '--' hands arguments to the harness.
     if ((error as { code?: string }).code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
       const token = /Unknown option '([^']+)'/.exec((error as Error).message)?.[1] ?? '';
-      if (token.startsWith('--')) throw new UsageError(`unknown option ${token}; see llmb run --help`);
+      if (token.startsWith('--')) throw new UsageError(`unknown option ${token}; see hbridge run --help`);
       throw new UsageError(
-        `unknown option ${token}. A prompt starting with "-" must be piped on stdin, e.g. echo "-x ..." | llmb run -a claude`,
+        `unknown option ${token}. A prompt starting with "-" must be piped on stdin, e.g. echo "-x ..." | hbridge run -a claude`,
       );
     }
     throw error;
@@ -200,7 +200,7 @@ let activeRun: AgentRun | undefined;
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   stdoutClosed = true;
   activeRun?.abort();
-  if (error.code !== 'EPIPE') process.stderr.write(`llmb: stdout: ${error.message}\n`);
+  if (error.code !== 'EPIPE') process.stderr.write(`hbridge: stdout: ${error.message}\n`);
 });
 process.stdout.on('close', () => {
   stdoutClosed = true;
@@ -247,9 +247,9 @@ async function execute(spec: RunSpec, format: 'jsonl' | 'json' | 'text', include
       await publish(result.text.endsWith('\n') ? result.text : `${result.text}\n`);
     }
     if (format !== 'jsonl') {
-      if (result.error) process.stderr.write(`llmb: ${result.error.kind}: ${result.error.message}\n`);
+      if (result.error) process.stderr.write(`hbridge: ${result.error.kind}: ${result.error.message}\n`);
       for (const issue of result.cleanupIssues ?? [])
-        process.stderr.write(`llmb: cleanup ${issue.resource} ${issue.name}: ${issue.message}\n`);
+        process.stderr.write(`hbridge: cleanup ${issue.resource} ${issue.name}: ${issue.message}\n`);
     }
     if (discardPendingOutput && interrupts > 0) return EXIT.aborted;
     return stdoutClosed && result.ok ? EXIT.failure : exitCodeFor(result);
@@ -362,7 +362,7 @@ async function dockerCommand(argv: string[]): Promise<number> {
     }
     case 'login': {
       if (harness !== 'claude' && harness !== 'codex')
-        throw new UsageError('usage: llmb docker login <claude|codex> [--home <name>]');
+        throw new UsageError('usage: hbridge docker login <claude|codex> [--home <name>]');
       if (!process.stdin.isTTY) throw new UsageError('docker login is interactive; run it in a terminal');
       const volume = volumeName(values.home ?? DEFAULT_HOME);
       const login = harness === 'claude' ? ['auth', 'login'] : ['login', '--device-auth'];
@@ -380,11 +380,13 @@ async function dockerCommand(argv: string[]): Promise<number> {
     }
     case 'gc': {
       const removed = await collectOrphanContainers();
-      process.stdout.write(removed.length ? `removed: ${removed.join(', ')}\n` : 'no orphaned llmb containers\n');
+      process.stdout.write(
+        removed.length ? `removed: ${removed.join(', ')}\n` : 'no orphaned Harness Bridge containers\n',
+      );
       return EXIT.ok;
     }
     default:
-      throw new UsageError('usage: llmb docker <build|login|gc>');
+      throw new UsageError('usage: hbridge docker <build|login|gc>');
   }
 }
 
@@ -401,7 +403,7 @@ async function worktreeCommand(argv: string[]): Promise<number> {
     },
   });
   const [action, repo, path] = positionals;
-  if (!repo) throw new UsageError('usage: llmb worktree <add|ls|rm|prune> <repo> ...');
+  if (!repo) throw new UsageError('usage: hbridge worktree <add|ls|rm|prune> <repo> ...');
   try {
     switch (action) {
       case 'add':
@@ -411,18 +413,18 @@ async function worktreeCommand(argv: string[]): Promise<number> {
         await writeLine(await listWorktrees(repo));
         return EXIT.ok;
       case 'rm':
-        if (!path) throw new UsageError('usage: llmb worktree rm <repo> <path> [--delete-branch] [--force]');
+        if (!path) throw new UsageError('usage: hbridge worktree rm <repo> <path> [--delete-branch] [--force]');
         await removeWorktree(repo, path, { deleteBranch: values['delete-branch'], force: values.force });
         return EXIT.ok;
       case 'prune':
         await writeLine(await pruneWorktrees(repo));
         return EXIT.ok;
       default:
-        throw new UsageError('usage: llmb worktree <add|ls|rm|prune> <repo> ...');
+        throw new UsageError('usage: hbridge worktree <add|ls|rm|prune> <repo> ...');
     }
   } catch (error) {
     if (error instanceof WorktreeError) {
-      process.stderr.write(`llmb: ${error.message}\n`);
+      process.stderr.write(`hbridge: ${error.message}\n`);
       return EXIT.failure;
     }
     throw error;
@@ -441,7 +443,7 @@ function passthroughCommand(bin: string, args: string[]): Promise<number> {
   return new Promise((resolve) => {
     const child = spawn(bin, args, { stdio: 'inherit' });
     child.on('error', (error) => {
-      process.stderr.write(`llmb: cannot run ${bin}: ${error.message}\n`);
+      process.stderr.write(`hbridge: cannot run ${bin}: ${error.message}\n`);
       resolve(EXIT.failure);
     });
     child.on('exit', (code) => resolve(code ?? EXIT.failure));
@@ -504,7 +506,7 @@ main(process.argv.slice(2)).then(
       error instanceof UsageError ||
       error instanceof ConfigError ||
       (error as { code?: string }).code?.startsWith('ERR_PARSE_ARGS');
-    process.stderr.write(`llmb: ${(error as Error).message}\n`);
+    process.stderr.write(`hbridge: ${(error as Error).message}\n`);
     process.exitCode = known ? EXIT.usage : EXIT.failure;
   },
 );

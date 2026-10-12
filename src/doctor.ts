@@ -78,7 +78,7 @@ export async function doctorDocker(
         return report;
       }
       if (!imagePresent) {
-        report.problems.push(`image ${image} not found; run \`llmb docker build\``);
+        report.problems.push(`image ${image} not found; run \`hbridge docker build\``);
         return report;
       }
       const version = await exec('docker', ['run', '--rm', '--pull=never', image, harness, '--version']);
@@ -94,7 +94,7 @@ export async function doctorDocker(
       );
       if (hostVersion && report.version && hostVersion !== report.version) {
         report.problems.push(
-          `image runs ${report.version} but the host has ${hostVersion}; run \`llmb docker build\` to install the host versions`,
+          `image runs ${report.version} but the host has ${hostVersion}; run \`hbridge docker build\` to install the host versions`,
         );
       }
       await checkCapabilities(report, getProvider(harness).helpChecks, (args) =>

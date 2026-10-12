@@ -59,7 +59,7 @@ export interface RunSpec {
 
 export interface DockerSandbox {
   kind: 'docker';
-  /** Defaults to `llmb-agent`, built from docker/Dockerfile by `llmb docker build`. */
+  /** Defaults to `llmb-agent`, built from docker/Dockerfile by `hbridge docker build`. */
   image?: string;
   /**
    * Name of the persistent volume holding the container user's home: logins, settings, session files.

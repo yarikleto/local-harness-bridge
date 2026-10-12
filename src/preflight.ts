@@ -167,7 +167,7 @@ function describeContext(target: LoginTarget): { where: string; loginHint: strin
   const home = target.sandbox.home;
   return {
     where: ` in docker home "${home ?? 'default'}"`,
-    loginHint: `run \`llmb docker login ${target.harness}${home ? ` --home ${home}` : ''}\``,
+    loginHint: `run \`hbridge docker login ${target.harness}${home ? ` --home ${home}` : ''}\``,
   };
 }
 

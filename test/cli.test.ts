@@ -90,7 +90,7 @@ function waitForPids(child: ChildProcess): Promise<{ leader: number; grandchild:
   });
 }
 
-describe('llmb run: exit codes', () => {
+describe('hbridge run: exit codes', () => {
   const cases: [string, string[], CliOptions, number][] = [
     ['0 on success', ['run', '-a', 'claude', 'hi'], {}, 0],
     [
@@ -210,7 +210,7 @@ describe('llmb run: exit codes', () => {
   });
 });
 
-describe('llmb run: dash-leading prompts', () => {
+describe('hbridge run: dash-leading prompts', () => {
   it('points to stdin rather than to "--", which would hand the prompt to the harness', async () => {
     const outcome = await runCli(['run', '-a', 'claude', '-x', 'do it']);
     assert.equal(outcome.code, 2);
@@ -219,7 +219,7 @@ describe('llmb run: dash-leading prompts', () => {
   });
 });
 
-describe('llmb run: output formats', () => {
+describe('hbridge run: output formats', () => {
   it('jsonl prints one event per line, done last, without raw unless --raw', async () => {
     const plain = parseLines((await runCli(['run', '-a', 'claude', 'hi'])).stdout);
     assert.deepEqual(
@@ -250,11 +250,11 @@ describe('llmb run: output formats', () => {
     });
     assert.equal(failed.code, 1);
     assert.equal(failed.stdout, '');
-    assert.match(failed.stderr, /llmb: agent: .*kaboom/);
+    assert.match(failed.stderr, /hbridge: agent: .*kaboom/);
   });
 });
 
-describe('llmb run: prompt and argv', () => {
+describe('hbridge run: prompt and argv', () => {
   it('joins prompt arguments with spaces', async () => {
     const outcome = await runCli(['run', '-a', 'claude', '-f', 'text', 'hello', 'world'], {
       fake: { FAKE_MODE: 'echo' },
@@ -349,7 +349,7 @@ describe('llmb run: prompt and argv', () => {
   });
 });
 
-describe('llmb run: bounded streaming output', () => {
+describe('hbridge run: bounded streaming output', () => {
   it('a paused pipe overflows the finite replay budget then reports the final result when resumed', {
     timeout: 10000,
   }, async () => {

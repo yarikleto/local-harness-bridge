@@ -30,8 +30,8 @@ your own **subscriptions** (claude.ai, ChatGPT) by default, with API-key executi
 - Docker, for the sandbox (optional)
 
 ```bash
-npm ci && npm link        # from the cloned repository; builds dist/ and puts `llmb` on PATH
-llmb doctor               # versions, logins, and whether a login would bill the API
+npm ci && npm link        # from the cloned repository; builds dist/ and puts `hbridge` on PATH
+hbridge doctor               # versions, logins, and whether a login would bill the API
 ```
 
 Host and Docker diagnostics use the same provider status interpretation and required-flag
@@ -43,11 +43,11 @@ subscription execution. Failed help probes appear in `unverifiedCapabilities` an
 ## CLI
 
 ```bash
-llmb run -a claude -m haiku "Summarise README.md"            # JSONL events on stdout
-echo "Fix the failing test" | llmb run -a codex -p edit -C ~/proj -f text
-llmb run -a claude -r "$SESSION_ID" "Now add a test for it"     # continue a session
-llmb run -a codex --schema schema.json -f json "Extract the TODOs"
-llmb profiles                                                 # profiles from the config file
+hbridge run -a claude -m haiku "Summarise README.md"            # JSONL events on stdout
+echo "Fix the failing test" | hbridge run -a codex -p edit -C ~/proj -f text
+hbridge run -a claude -r "$SESSION_ID" "Now add a test for it"     # continue a session
+hbridge run -a codex --schema schema.json -f json "Extract the TODOs"
+hbridge profiles                                                 # profiles from the config file
 ```
 
 | Option | Meaning |
@@ -167,15 +167,15 @@ login when it sees the conflict.
 ## Docker sandbox
 
 ```bash
-llmb docker build                 # builds the llmb-agent image with the claude and codex versions the host runs
-llmb docker login claude          # one-time, interactive; stored in the "default" home volume
-llmb docker login codex           # device-code login
-llmb doctor --docker
-llmb run --docker -a codex -p edit -C ~/proj "Make the tests pass"
+hbridge docker build                 # builds the llmb-agent image with the claude and codex versions the host runs
+hbridge docker login claude          # one-time, interactive; stored in the "default" home volume
+hbridge docker login codex           # device-code login
+hbridge doctor --docker
+hbridge run --docker -a codex -p edit -C ~/proj "Make the tests pass"
 ```
 
 - Each run is a fresh container, created and then started attached, removed when it ends. Aborts and timeouts remove
-  it too. If the bridge itself is SIGKILLed, `llmb docker gc` removes containers whose owning process is gone.
+  it too. If the bridge itself is SIGKILLed, `hbridge docker gc` removes containers whose owning process is gone.
 - Host paths (`cwd`, `--add-dir`, the run's scratch dir, and the main repository's `.git` for a linked worktree) are
   mounted at the **same absolute paths**, so session files and harness arguments need no translation.
 - Generated bind mounts preserve nested access rules: a child is omitted only when its nearest effective ancestor
@@ -212,17 +212,17 @@ Give each parallel task its own worktree.
 ## Worktrees
 
 ```bash
-llmb worktree add ~/proj --name card-42        # → {"path": "...", "branch": "llmb/card-42/<timestamp>", ...}
-llmb worktree add ~/proj --branch feature/x    # reuses the llmb-managed worktree if the branch already has one
-llmb worktree ls ~/proj
-llmb worktree rm ~/proj "$WORKTREE_PATH" --delete-branch # refuses uncommitted changes or unmerged commits without --force
-llmb worktree prune ~/proj
+hbridge worktree add ~/proj --name card-42        # → {"path": "...", "branch": "llmb/card-42/<timestamp>", ...}
+hbridge worktree add ~/proj --branch feature/x    # reuses the Harness Bridge-managed worktree if the branch already has one
+hbridge worktree ls ~/proj
+hbridge worktree rm ~/proj "$WORKTREE_PATH" --delete-branch # refuses uncommitted changes or unmerged commits without --force
+hbridge worktree prune ~/proj
 ```
 
 Worktrees live outside the repository, under `$XDG_DATA_HOME/llm-bridge/worktrees/<repo>-<hash>/` (default
 `~/.local/share`), one directory per branch. The hash uses the canonical shared Git directory, so main,
 linked and symlinked checkouts share one managed root. Listing preserves spaces and newlines in checkout paths.
-A branch already checked out somewhere llmb does not manage is refused. Bare repositories are unsupported;
+A branch already checked out somewhere Harness Bridge does not manage is refused. Bare repositories are unsupported;
 these operations require a working checkout.
 
 Existing roots hashed from checkout paths remain recognized while their source checkout is still registered.
@@ -387,7 +387,7 @@ workspace edits and Git metadata reads, plus running-container cleanup, confirme
 `collectOrphanContainers()` returns only container names whose removal Docker confirmed. Containers already
 absent are successful cleanup but are omitted from this list. On partial failure it throws `DockerCleanupError`
 (exported from the package) with `removed`, `alreadyAbsent`, and `failures` arrays; each failure contains
-`name`, `status: "failed"`, and `message`. A daemon/listing failure is never treated as absence. `llmb docker gc`
+`name`, `status: "failed"`, and `message`. A daemon/listing failure is never treated as absence. `hbridge docker gc`
 exits unsuccessfully on cleanup failure. Cleanup retries share a 20-second budget per container and allow up to
 three removal attempts; concurrent requests for the same name share that operation. Failed resources remain
 tracked for another bounded cleanup attempt when the process exits; garbage collection can retry them later.

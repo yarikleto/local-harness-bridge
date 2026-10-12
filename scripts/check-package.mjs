@@ -53,7 +53,7 @@ try {
   const installed = join(scratch, 'node_modules/harness-bridge');
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
   assert.equal(manifest.engines.node, '>=22.18');
-  assert.match(execute(process.execPath, [join(installed, manifest.bin.llmb), '--help']), /Usage:\s+llmb run/);
+  assert.match(execute(process.execPath, [join(installed, manifest.bin.hbridge), '--help']), /Usage:\s+hbridge run/);
   console.log('Packed declarations, imports, result/events, files, and CLI smoke check passed.');
 } finally {
   await rm(scratch, { recursive: true, force: true });

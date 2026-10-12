@@ -17,7 +17,7 @@ Stream a common event format, manage concurrent runs, and add Docker isolation w
 
 ---
 
-`harness-bridge` wraps the locally installed `claude` and `codex` CLIs. The short command is **`llmb`**.
+`harness-bridge` wraps the locally installed `claude` and `codex` CLIs. The short command is **`hbridge`**.
 It uses subscription authentication by default and requires an explicit opt-in for API keys.
 
 | Capability | What you get |
@@ -41,7 +41,7 @@ npm ci
 npm link
 ```
 
-`npm ci` builds the package; `npm link` makes `llmb` available on your path.
+`npm ci` builds the package; `npm link` makes `hbridge` available on your path.
 Sign in to the provider you want to use, then check the setup:
 
 ```bash
@@ -49,8 +49,8 @@ Sign in to the provider you want to use, then check the setup:
 claude auth login
 codex login
 
-llmb doctor
-llmb run -a claude -C "$PWD" -f text "Summarize this repository"
+hbridge doctor
+hbridge run -a claude -C "$PWD" -f text "Summarize this repository"
 ```
 
 `doctor` reports provider versions, login status, and compatibility problems.
@@ -60,16 +60,16 @@ See the [reference](docs/REFERENCE.md#requirements) for diagnostics and authenti
 
 ```bash
 # Stream normalized events as JSONL (the default).
-llmb run -a claude -C "$PWD" "Find the TODOs"
+hbridge run -a claude -C "$PWD" "Find the TODOs"
 
 # Allow edits and print only the final answer.
-printf '%s\n' "Fix the failing tests" | llmb run -a codex -p edit -C "$PWD" -f text
+printf '%s\n' "Fix the failing tests" | hbridge run -a codex -p edit -C "$PWD" -f text
 
 # Request structured output using a JSON Schema file.
-llmb run -a codex --schema schema.json -f json "Extract the TODOs"
+hbridge run -a codex --schema schema.json -f json "Extract the TODOs"
 
 # Continue a session using the ID returned by an earlier result.
-llmb run -a claude --resume "$SESSION_ID" -f text "Explain your findings"
+hbridge run -a claude --resume "$SESSION_ID" -f text "Explain your findings"
 ```
 
 Permissions default to `read-only`; `edit` and `full` are explicit choices.
@@ -122,18 +122,18 @@ The [library reference](docs/REFERENCE.md#library) covers event limits, cleanup 
 Build a local agent image and sign in inside its persistent home volume:
 
 ```bash
-llmb docker build
-llmb docker login codex
-llmb doctor --docker
-llmb run --docker -a codex -p edit -C "$PWD" "Make the tests pass"
+hbridge docker build
+hbridge docker login codex
+hbridge doctor --docker
+hbridge run --docker -a codex -p edit -C "$PWD" "Make the tests pass"
 ```
 
 Each Docker run uses a fresh container, while the named home stores logins and sessions.
 For parallel tasks, give each agent its own worktree:
 
 ```bash
-llmb worktree add "$PWD" --name task-42
-llmb worktree ls "$PWD"
+hbridge worktree add "$PWD" --name task-42
+hbridge worktree ls "$PWD"
 ```
 
 Use the returned worktree path as the run's `cwd`.
@@ -151,8 +151,8 @@ Store reusable profiles in `~/.config/llm-bridge/config.json`, or select an expl
 Profiles can set a provider, model, permissions, timeout, and Docker home:
 
 ```bash
-llmb profiles
-llmb run --profile reviewer -f text "Review the changes"
+hbridge profiles
+hbridge run --profile reviewer -f text "Review the changes"
 ```
 
 See the [configuration reference](docs/REFERENCE.md#configuration) for a complete example and path resolution rules.

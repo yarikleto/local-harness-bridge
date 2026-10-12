@@ -110,7 +110,7 @@ function containerBaseArgs(name: string, harness: Harness, sandbox: DockerSandbo
   const args = [
     // Without an init process the harness runs as PID 1 and ignores SIGTERM, so a stop waits for docker's timeout.
     '--init',
-    // `llmb docker build` makes the image locally; a missing one must fail, not be fetched from a registry.
+    // `hbridge docker build` makes the image locally; a missing one must fail, not be fetched from a registry.
     '--pull=never',
     '--name',
     name,
