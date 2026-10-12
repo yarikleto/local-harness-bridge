@@ -1,0 +1,40 @@
+node_modules/
+dist/
+
+# Local credentials and machine-specific settings
+.env
+.env.*
+!.env.example
+!.env.*.example
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+auth.json
+credentials.json
+.aws/
+.ssh/
+.claude/
+.codex/
+
+# Local development notes, caches and generated output
+.local/
+coverage/
+.nyc_output/
+.cache/
+*.tsbuildinfo
+*.log
+*.tgz
+*.tmp
+*.bak
+
+# Editor and operating-system files
+.DS_Store
+._*
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

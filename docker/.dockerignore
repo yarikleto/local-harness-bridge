@@ -1,0 +1,4 @@
+# This image installs its own tools and does not need local files.
+*
+!Dockerfile
+!.dockerignore

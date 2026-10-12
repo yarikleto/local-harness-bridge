@@ -1,0 +1,48 @@
+name: Verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.18.0', '24.x']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: node scripts/check-package.mjs
+
+# Real-provider tests remain opt-in via npm run test:live. This workflow
+# does not require provider credentials or consume subscription quota.
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Provision shell fixture base without provider packages
+        run: docker build -t llmb-ci-base:latest -f test/docker-fixture/base.Dockerfile .
+      - run: npm run test:docker
+        env:
+          LLMB_DOCKER_FIXTURE_BASE: llmb-ci-base:latest

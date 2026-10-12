@@ -1,0 +1,51 @@
+{
+  "name": "cli-llm-bridge",
+  "version": "0.2.0",
+  "description": "One interface for spawning subscription-backed coding agents (Claude Code, Codex) from other programs",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yarikleto/cli-llm-bridge.git"
+  },
+  "homepage": "https://github.com/yarikleto/cli-llm-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/yarikleto/cli-llm-bridge/issues"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "llmb": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "docker",
+    "docs"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "npm run build",
+    "dev": "node src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test 'test/**/*.test.ts'",
+    "test:package": "npm run build && node scripts/check-package.mjs",
+    "test:docker": "node --test --test-concurrency=1 test/docker-enforcement.integration.ts",
+    "test:live": "node --test --test-concurrency=1 'test/live/*.live.ts'",
+    "lint": "biome lint .",
+    "format:check": "biome format .",
+    "format": "biome format --write .",
+    "verify": "npm run lint && npm run format:check && npm run typecheck && npm run build && npm test && npm run test:package"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.15",
+    "@types/node": "^26.6.5",
+    "typescript": "^7.0.2"
+  }
+}
