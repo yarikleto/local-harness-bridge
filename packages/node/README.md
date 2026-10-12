@@ -1,0 +1,56 @@
+# harness-bridge for Node.js
+
+This package is the Node.js integration for the native Rust core. Provider invocation, permissions, configuration, Docker, worktrees, parsing, and cleanup run in `hbridge`. The package communicates with the executable over version 1 JSONL RPC and has no native Node addon or Rust source dependency.
+
+Install the native `hbridge` executable separately, then install this package. By default it uses `HBRIDGE_BIN` or `hbridge` on your `PATH`.
+
+```js
+import { createClient, isSuccessfulResult } from 'harness-bridge';
+
+const bridge = createClient({ bin: '/path/to/hbridge' });
+const job = bridge.run({
+  harness: 'claude',
+  prompt: 'Explain this repository',
+  cwd: process.cwd(),
+  permission: 'read-only',
+});
+
+for await (const event of job) {
+  if (event.type === 'text') process.stdout.write(event.text);
+}
+
+const result = await job.result;
+if (!isSuccessfulResult(result)) console.error(result.error, result.cleanupIssues);
+```
+
+Omitting `sandbox` uses the core's Docker default. Set `sandbox: false` for explicit host execution. `RunSpec.bin` names a provider executable; `createClient({ bin })` names the bridge core executable.
+
+```js
+import { runToCompletion, createPool } from 'harness-bridge';
+
+const result = await runToCompletion({
+  harness: 'codex', prompt: 'Describe the public API', permission: 'read-only',
+});
+
+const pool = createPool({ concurrency: 2, perHarness: { claude: 1 } });
+const job = pool.run({ harness: 'claude', prompt: 'Review the README' });
+job.abort();
+await job.result;
+```
+
+`runToCompletion()` requests result-only execution without retaining streaming events. Streaming runs use a bounded replay buffer (8 MiB by default, configurable with `eventBufferBytes`). Iterate over the events while a long run is active. `job.abort()` and `RunSpec.signal` send cancellation to the core, which owns provider and resource cleanup. Pools copy JSON input at submission and cancel queued jobs before spawning a core process.
+
+For configuration, worktrees, diagnostics, and other control operations, use the shared protocol directly:
+
+```js
+const info = await bridge.request('protocol.info');
+const worktrees = await bridge.request('worktree.list', { repo: process.cwd() });
+```
+
+Control errors reject with `CoreError` (`kind` and `message`). Agent execution failures resolve to a failed `RunResult`. `ClientOptions` also supports `env` for the core environment, `maxResponseBytes`, `cancelGraceMs`, and `requestTimeoutMs`.
+
+Typed helpers (`doctor`, `doctorDocker`, `loadConfig`, `loadSchema`, `resolveSpec`, `createWorktree`, `listWorktrees`, `removeWorktree`, `pruneWorktrees`, and `collectOrphanContainers`) are available both at the package root and on each configured client. They call the native control protocol. Configuration and worktree failures retain the `ConfigError` and `WorktreeError` classes.
+
+Cancellation waits for native provider and resource cleanup. A slow Docker daemon may consume part of the bounded cleanup budget, so the default `cancelGraceMs` is 120 seconds; reducing it can force termination before the core finishes cleanup. Control requests also have a 120-second default timeout.
+
+Runnable examples live in [`examples/node`](../../examples/node), including an Express server that imports this package, limits concurrency, fixes the workspace and permission, and cancels a job when its HTTP client disconnects.

@@ -1,47 +1,28 @@
 {
-  "name": "harness-bridge",
-  "version": "0.2.0",
-  "description": "One interface for spawning subscription-backed coding agents (Claude Code, Codex) from other programs",
-  "type": "module",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/yarikleto/harness-bridge.git"
-  },
-  "homepage": "https://github.com/yarikleto/harness-bridge#readme",
-  "bugs": {
-    "url": "https://github.com/yarikleto/harness-bridge/issues"
-  },
-  "engines": {
-    "node": ">=22.18"
-  },
-  "bin": {
-    "hbridge": "./dist/cli.js"
-  },
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
-    }
-  },
-  "files": [
-    "dist",
-    "docker",
-    "docs"
+  "name": "harness-bridge-monorepo",
+  "private": true,
+  "version": "0.3.0",
+  "packageManager": "yarn@4.18.1",
+  "workspaces": [
+    "packages/*",
+    "examples/node"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "prepare": "npm run build",
-    "dev": "node src/cli.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "node --test 'test/**/*.test.ts'",
-    "test:package": "npm run build && node scripts/check-package.mjs",
-    "test:docker": "node --test --test-concurrency=1 test/docker-enforcement.integration.ts",
-    "test:live": "node --test --test-concurrency=1 'test/live/*.live.ts'",
-    "lint": "biome lint .",
-    "format:check": "biome format .",
-    "format": "biome format --write .",
-    "verify": "npm run lint && npm run format:check && npm run typecheck && npm run build && npm test && npm run test:package"
+    "build": "yarn build:core && yarn build:node",
+    "build:core": "cargo build --manifest-path core/Cargo.toml",
+    "build:release": "cargo build --release --manifest-path core/Cargo.toml",
+    "build:node": "yarn workspace harness-bridge build",
+    "dev": "cargo run --manifest-path core/Cargo.toml --",
+    "test": "yarn test:core && yarn test:node",
+    "test:core": "cargo test --manifest-path core/Cargo.toml",
+    "test:node": "yarn workspace harness-bridge test && yarn workspace harness-bridge test:integration && yarn workspace @harness-bridge/node-examples test",
+    "test:package": "yarn build:node && node scripts/check-package.mjs",
+    "typecheck": "yarn workspace harness-bridge typecheck",
+    "lint": "biome lint . && cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings",
+    "format:check": "biome format . && cargo fmt --manifest-path core/Cargo.toml --check",
+    "format": "biome format --write . && cargo fmt --manifest-path core/Cargo.toml",
+    "verify": "yarn lint && yarn format:check && yarn typecheck && yarn build && yarn test && yarn test:package",
+    "test:docker": "cargo test --manifest-path core/Cargo.toml --test native -- --ignored"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.15",

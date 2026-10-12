@@ -1,0 +1,35 @@
+# Node.js examples
+
+Both examples import `harness-bridge` as an installed library. Yarn links the SDK workspace; neither example imports the Rust core or files from the SDK source directory.
+
+From the repository root, install dependencies and build the core and SDK:
+
+```sh
+yarn install
+yarn build
+export HBRIDGE_BIN="$PWD/core/target/debug/hbridge"
+```
+
+The examples use Docker with read-only workspace access. Build the core's agent image and authenticate the Claude provider using the core CLI before running them. See the root README for setup. The native core is responsible for the provider, permissions, and cleanup.
+
+Run the command-line example:
+
+```sh
+yarn workspace @harness-bridge/node-examples basic "Explain this repository"
+```
+
+Run the Express server:
+
+```sh
+EXAMPLE_WORKSPACE="$PWD" yarn workspace @harness-bridge/node-examples express
+```
+
+In another terminal:
+
+```sh
+curl http://127.0.0.1:3000/run \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Explain the public API"}'
+```
+
+The server listens on localhost, accepts only a prompt, uses a fixed workspace and `read-only` permission, limits execution to two concurrent runs and eight queued requests, and cancels an active or queued run if the HTTP client disconnects. Successful runs return HTTP 200; agent failures return HTTP 502 with the `RunResult`. Empty/invalid prompts return 400, full queues return 429, and oversized request bodies return 413.

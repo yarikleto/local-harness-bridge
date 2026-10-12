@@ -1,11 +1,23 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["src/**", "test/**", "checks/**", "scripts/**", "package.json", "tsconfig*.json", "biome.json"]
+    "includes": ["packages/**", "examples/**", "scripts/**", "package.json", "biome.json", "!packages/*/dist/**"]
   },
-  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
-  "javascript": { "formatter": { "quoteStyle": "single", "trailingCommas": "all" } },
-  "assist": { "enabled": false },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "trailingCommas": "all"
+    }
+  },
+  "assist": {
+    "enabled": false
+  },
   "linter": {
     "enabled": true,
     "rules": {
@@ -16,8 +28,15 @@
         "noUnreachable": "error",
         "useValidTypeof": "error"
       },
-      "suspicious": { "noDuplicateObjectKeys": "error", "noDoubleEquals": "error", "noAsyncPromiseExecutor": "error" },
-      "nursery": { "noFloatingPromises": "error", "noMisusedPromises": "error" }
+      "suspicious": {
+        "noDuplicateObjectKeys": "error",
+        "noDoubleEquals": "error",
+        "noAsyncPromiseExecutor": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error"
+      }
     }
   }
 }

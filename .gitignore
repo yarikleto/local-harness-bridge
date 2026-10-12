@@ -38,3 +38,11 @@ Thumbs.db
 *.swp
 *.swo
 *~
+
+# Rust and Yarn build artifacts
+core/target/
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions

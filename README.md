@@ -4,100 +4,106 @@
 
 **Claude Code and Codex. One interface. Your own subscriptions.**
 
-Run coding agents from scripts, services, and TypeScript applications.
-Stream a common event format, manage concurrent runs, and run agents in Docker by default.
+A native Rust core for running coding agents from any application, with a separate Node.js SDK.
 
-[![Node.js >=22.18](https://img.shields.io/badge/Node.js-%E2%89%A522.18-339933?style=flat-square)](package.json)
-[![TypeScript](https://img.shields.io/badge/TypeScript-ESM-3178C6?style=flat-square)](src/index.ts)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
-
-[Quickstart](#quickstart) · [CLI](#use-the-cli) · [TypeScript](#use-typescript) · [Reference](docs/REFERENCE.md)
+[Quickstart](#native-core) · [Node.js](#nodejs-library) · [Examples](examples/node) · [Protocol](docs/PROTOCOL.md) · [Reference](docs/REFERENCE.md)
 
 </div>
 
----
+The `hbridge` executable owns provider execution, subscription checks, permissions, Docker isolation,
+event normalization, timeouts, and cleanup. It has no Node.js runtime dependency.
+Language integrations communicate with it through a versioned JSONL protocol over standard input/output.
 
-`harness-bridge` wraps the `claude` and `codex` CLIs in Docker containers. The short command is **`hbridge`**.
-Local execution is available when you explicitly choose it.
-It uses subscription authentication by default and requires an explicit opt-in for API keys.
-
-| Capability | What you get |
+| Directory | Responsibility |
 | --- | --- |
-| **Common interface** | Shared run options and normalized JSONL events for both providers |
-| **Streaming or final results** | Async event iteration in TypeScript; JSONL, JSON, or text from the CLI |
-| **Run management** | Cancellation, timeouts, session resume, structured output, and a concurrency pool |
-| **Workspace isolation** | Docker containers by default and managed Git worktrees for parallel tasks |
+| `core/` | Rust library and standalone `hbridge` binary; Cargo dependencies and tests |
+| `packages/node/` | Published `harness-bridge` Node.js library; process transport and JavaScript API |
+| `examples/node/` | Runnable basic and Express examples that import `harness-bridge` |
+| `docs/PROTOCOL.md` | Language-neutral contract for future Python, Java, and other SDKs |
 
-## Quickstart
+Yarn workspaces manage the JavaScript packages. Cargo builds the core independently.
+The Node.js SDK does not import core source files or parse provider output.
 
-You need **Node.js 22.18+**, a POSIX system such as macOS or Linux, and a running **Docker** daemon.
-Windows is currently unsupported. The agent image includes both provider CLIs; host provider installations and logins
-are only needed for optional local execution.
+## Native core
 
-Install from this repository with a GitHub account that has access:
+Build/install from this repository with a Rust toolchain:
 
 ```bash
-git clone https://github.com/yarikleto/harness-bridge.git
-cd harness-bridge
-npm ci
-npm link
+cargo install --path core --locked
+hbridge --help
 ```
 
-`npm ci` builds the package; `npm link` makes `hbridge` available on your path.
-Build the agent image and sign in to the provider inside its persistent Docker home, then check the setup:
+Or build a portable release executable for the current platform:
 
 ```bash
-# Build once, then choose one or both providers.
+cargo build --release --manifest-path core/Cargo.toml --locked
+./core/target/release/hbridge --version
+```
+
+Copy `core/target/release/hbridge` to the target machine's `PATH`. The target needs neither Rust nor Node.js.
+Build separately for each operating system/architecture. macOS and Linux are supported.
+Windows execution and process cleanup are currently unsupported.
+
+Docker is the default execution environment. The provider image has its own toolchains and provider CLIs;
+these are independent of the native core and the caller's programming language.
+
+```bash
 hbridge docker build
 hbridge docker login codex
 # hbridge docker login claude
-
 hbridge doctor
 hbridge run -a codex -C "$PWD" -f text "Summarize this repository"
 ```
 
-`doctor` checks Docker, the agent image, provider versions, login status, and compatibility problems.
-Runs never fall back to host execution when Docker is unavailable or the image is missing.
-See the [reference](docs/REFERENCE.md#requirements) for diagnostics and authentication details.
+A running Docker daemon is required for Docker runs. They never fall back to host execution.
+Provider credentials and sessions persist in named Docker homes.
 
-## Use the CLI
+## CLI
 
 ```bash
-# Stream normalized events as JSONL (the default).
+# Normalized JSONL events (default).
 hbridge run -a claude -C "$PWD" "Find the TODOs"
 
-# Allow edits and print only the final answer.
+# Allow workspace edits and return the final answer.
 printf '%s\n' "Fix the failing tests" | hbridge run -a codex -p edit -C "$PWD" -f text
 
-# Request structured output using a JSON Schema file.
+# Structured output and session resume.
 hbridge run -a codex --schema schema.json -f json "Extract the TODOs"
-
-# Continue a session using the ID returned by an earlier result.
 hbridge run -a claude --resume "$SESSION_ID" -f text "Explain your findings"
+
+# All options as a JSON RunSpec, without language-specific flag translation.
+hbridge run --spec request.json -f json
+
+# Explicit host execution; install/sign in to the provider CLI on the host first.
+hbridge run --local -a codex -C "$PWD" -f text "Summarize this repository"
 ```
 
-Permissions default to `read-only`; `edit` and `full` are explicit choices.
-Docker enforces filesystem access through mounts. Opt-in host runs rely on the provider's controls.
-The [permission matrix](docs/REFERENCE.md#permission-levels) explains the boundaries and caveats.
+Permissions default to `read-only`. `edit` and `full` require explicit selection.
+The final `done.result` decides success; intermediate error events can describe recovered retries.
+Cancellation waits for required cleanup before publishing the final result.
 
-The event stream covers text, reasoning, tool calls, usage, errors, and one final `done` result.
-Use that final result to determine success; provider error events can describe recovered retries.
-See [all CLI options and exit codes](docs/REFERENCE.md#cli) and the [event contract](docs/REFERENCE.md#events).
+## Node.js library
 
-## Use TypeScript
-
-In another Node.js project, install the built checkout as a local dependency:
+For development, install Yarn (via [Corepack](https://yarnpkg.com/corepack)), then:
 
 ```bash
-npm install /absolute/path/to/harness-bridge
+yarn install --immutable
+yarn build
 ```
 
-The package exposes an ESM library with TypeScript declarations:
+In another project, build this checkout and install the SDK directory:
+
+```bash
+npm install /absolute/path/to/harness-bridge/packages/node
+```
+
+Set `HBRIDGE_BIN` to the native executable, or pass its path to `createClient()`:
 
 ```ts
-import { isSuccessfulResult, run } from 'harness-bridge';
+import { createClient, isSuccessfulResult } from 'harness-bridge';
 
-const job = run({
+const bridge = createClient({ bin: '/absolute/path/to/hbridge' });
+const job = bridge.run({
   harness: 'codex',
   prompt: 'Review this repository and suggest improvements',
   cwd: process.cwd(),
@@ -105,91 +111,75 @@ const job = run({
   timeoutMs: 5 * 60_000,
 });
 
-for await (const event of job) {
-  console.log(event.type);
-}
-
+for await (const event of job) console.log(event.type);
 const result = await job.result;
-if (isSuccessfulResult(result)) {
-  console.log(result.text);
-} else {
-  console.error(result.error?.message ?? result.cleanupIssues?.[0]?.message);
-}
+if (isSuccessfulResult(result)) console.log(result.text);
+else console.error(result.error?.message ?? result.cleanupIssues?.[0]?.message);
 ```
 
-This run uses Docker without a `sandbox` option. Build the image and log in as shown in the quickstart first.
-Set `sandbox: { kind: 'docker', home: 'reviewer' }` to select a separate persistent home.
+`run()`, `runToCompletion()`, and `createPool()` also work directly after setting `HBRIDGE_BIN`
+(or installing `hbridge` on `PATH`). `job.abort()` and `RunSpec.signal` cancel through the protocol.
+`runToCompletion()` parses the provider stream in the core without retaining progress events.
+Node.js 22.18+ is needed only for this SDK and examples.
 
-Call `job.abort()` to cancel. Use `runToCompletion()` for a final result without retaining events,
-or `createPool()` to limit total and per-provider concurrency.
-The [library reference](docs/REFERENCE.md#library) covers event limits, cleanup outcomes, and result handling.
+## Node.js examples
 
-## Docker homes and worktrees
-
-Each run uses a fresh Docker container, while its named home stores logins and sessions.
-Use separate homes when you want separate identities:
+[examples/node](examples/node/README.md) includes a basic streaming script and an Express HTTP service.
+Both import the actual `harness-bridge` workspace package.
 
 ```bash
-hbridge docker login codex --home coder
-hbridge run --home coder -a codex -p edit -C "$PWD" "Make the tests pass"
+export HBRIDGE_BIN="$PWD/core/target/debug/hbridge"
+yarn workspace @harness-bridge/node-examples basic
+yarn workspace @harness-bridge/node-examples express
 ```
 
-For parallel tasks, give each agent its own worktree:
+The Express service listens on localhost, accepts a prompt at `POST /run`, uses a fixed server-owned
+workspace with read-only permissions, limits concurrency, and cancels disconnected requests.
 
-```bash
-hbridge worktree add "$PWD" --name task-42
-hbridge worktree ls "$PWD"
-```
+## Other languages
 
-Use the returned worktree path as the run's `cwd`.
-Read the [Docker guide](docs/REFERENCE.md#docker-sandbox) and [worktree guide](docs/REFERENCE.md#worktrees)
-for mount rules, separate homes, cleanup, and removal commands.
+Launch `hbridge rpc` as a subprocess and exchange UTF-8 JSON lines. Each request has a protocol version,
+id, method, and parameters; events carry the matching request id. See [the complete protocol](docs/PROTOCOL.md),
+including a working Python standard-library example. Future language SDKs can live beside `packages/node`.
+No HTTP daemon or language runtime is required by the core.
 
-## Optional local execution
+## Configuration and worktrees
 
-To run directly on your host, install the provider CLI and sign in there, then opt in with `--local`:
-
-```bash
-# After installing the provider CLI:
-codex login
-hbridge doctor --local
-hbridge run --local -a codex -C "$PWD" -f text "Summarize this repository"
-```
-
-For TypeScript, pass `sandbox: false` to `run()`, `runToCompletion()`, or `pool.run()`.
-Profiles can also set `"sandbox": false`. The `--local` flag conflicts with `--docker`, `--home`, and `--image`.
-
-**Migration:** runs that previously omitted `sandbox` or Docker flags now use Docker. Build the image and sign in
-inside Docker, or add `sandbox: false` / `--local` to keep intentional host execution.
-
-## Authentication and configuration
-
-By default, the bridge checks subscription login status and removes provider API keys and endpoints
-from the child environment. API-key execution is available through `--allow-api-keys`
-or `allowApiKeys: true`; this allows provider API billing.
-Read the [subscription policy](docs/REFERENCE.md#subscription-policy-and-api-opt-in) for the full behavior.
-
-Store reusable profiles in `~/.config/llm-bridge/config.json`, or select an explicit config file.
-Profiles can set a provider, model, permissions, timeout, and Docker home:
+Profiles live in `~/.config/llm-bridge/config.json` (or `$XDG_CONFIG_HOME/llm-bridge/config.json`), with an
+optional explicit file layered on top. Repository-local config is never loaded automatically.
 
 ```bash
 hbridge profiles
 hbridge run --profile reviewer -f text "Review the changes"
+hbridge worktree add "$PWD" --name task-42
+hbridge worktree ls "$PWD"
 ```
 
-See the [configuration reference](docs/REFERENCE.md#configuration) for a complete example and path resolution rules.
+Use the returned worktree path as `cwd`. See [the reference](docs/REFERENCE.md) for authentication,
+Docker homes, permissions, configuration, and cleanup behavior.
 
 ## Development
 
 ```bash
-npm ci
-npm run verify       # lint, format, types, build, unit tests, and packed consumers
-npm run test:docker  # Docker enforcement and cleanup checks; requires Docker
-npm run test:live    # optional real-provider checks; uses subscription quota
+# Core only: no JavaScript tooling.
+cargo test --manifest-path core/Cargo.toml --locked
+
+# Entire monorepo.
+yarn install --immutable
+yarn verify
+
+# Optional Docker mount enforcement check (no provider credentials/quota).
+docker build -t hbridge-test-provider -f core/tests/docker-fixture/Dockerfile .
+HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider yarn test:docker
 ```
 
-Ordinary tests use recorded fixtures and a fake harness. CI verifies Node 22.18.0 and 24.x,
-with a separate Docker job. The [development reference](docs/REFERENCE.md#development) explains fixture setup
-and optional integration checks.
+Tests cover native execution, recorded provider protocols, language-neutral RPC, SDK transport/cancellation,
+packed-package consumers, and the Express endpoint. CI builds and tests the Rust core on macOS/Linux,
+and the SDK on Node 22.18/24.
+
+**Migration from 0.2:** install/build the core separately; install the Node library from `packages/node` instead
+of the repository root. The npm package name and primary `run`/pool/result API stay the same. The `hbridge`
+command now comes from the native core, rather than the npm package. Internal TypeScript adapter contracts
+are replaced by the documented process protocol. Custom consumers should use that protocol.
 
 Licensed under the [MIT License](LICENSE).

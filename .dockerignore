@@ -21,3 +21,8 @@ coverage
 **/*.log
 **/*.tgz
 **/.DS_Store
+
+core/target
+.yarn
+**/node_modules
+**/dist
