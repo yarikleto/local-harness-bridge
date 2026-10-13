@@ -179,9 +179,4 @@ Tests cover native execution, recorded provider protocols, language-neutral RPC,
 packed-package consumers, and the Express endpoint. CI builds and tests the Rust core on macOS/Linux,
 and the SDK on Node 22.18/24.
 
-**Migration from 0.2:** install/build the core separately; install the Node library from `packages/node` instead
-of the repository root. The npm package name and primary `run`/pool/result API stay the same. The `hbridge`
-command now comes from the native core, rather than the npm package. Internal TypeScript adapter contracts
-are replaced by the documented process protocol. Custom consumers should use that protocol.
-
 Licensed under the [MIT License](LICENSE).
