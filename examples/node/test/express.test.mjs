@@ -125,7 +125,7 @@ test('Express example reports unexpected errors without exposing internal detail
   const bridge = {
     createPool: () => ({
       queued: 0,
-      run: () => {
+      runToCompletion: () => {
         throw new Error('private details');
       },
     }),

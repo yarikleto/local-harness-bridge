@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createClient as createPublishedClient } from 'harness-bridge';
 import { createClient, type AgentEvent, type Harness, type RunSpec } from '../src/index.ts';
 
 const coreBin =
@@ -68,4 +72,77 @@ test('native core cancels its provider through the SDK RPC session', async () =>
   const result = await job.result;
   assert.equal(result.error?.kind, 'aborted');
   await iterator.return?.();
+});
+
+test('published SDK reuses and rotates the built native core for mixed operations', { timeout: 15_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'hbridge-native-reuse-'));
+  const wrapper = join(directory, 'core.sh');
+  const starts = join(directory, 'starts');
+  await writeFile(
+    wrapper,
+    '#!/bin/sh\nprintf "%s\\n" "$$" >> "$HBRIDGE_CORE_STARTS"\nexec "$HBRIDGE_NATIVE_CORE" "$@"\n',
+    { mode: 0o755 },
+  );
+  const client = createPublishedClient({
+    bin: wrapper,
+    env: { HBRIDGE_NATIVE_CORE: coreBin, HBRIDGE_CORE_STARTS: starts },
+    corePool: { concurrency: 1 },
+  });
+  try {
+    for (const harness of ['claude', 'codex'] as const) {
+      const result = await client.runToCompletion(provider(harness));
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(result.text, 'native SDK verified');
+    }
+    const streamed = client.run(provider('claude'));
+    const events = [];
+    for await (const event of streamed) events.push(event);
+    assert.equal((await streamed.result).ok, true);
+    assert.equal(events.at(-1)?.type, 'done');
+    assert.equal((await readFile(starts, 'utf8')).trim().split('\n').length, 1);
+    for (let index = 0; index < 129; index++) {
+      assert.equal((await client.request<{ version: number }>('protocol.info')).version, 1);
+    }
+    assert.equal((await readFile(starts, 'utf8')).trim().split('\n').length, 2);
+  } finally {
+    await client.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('published SDK shuts down a reusable core after native cancellation and cleanup', {
+  timeout: 15_000,
+}, async () => {
+  const client = createPublishedClient({ bin: coreBin, corePool: { concurrency: 1 }, cancelGraceMs: 10_000 });
+  try {
+    const job = client.run(provider('claude', { env: { FAKE_MODE: 'hang' } }));
+    const iterator = job[Symbol.asyncIterator]();
+    await iterator.next();
+    const closing = client.close();
+    assert.equal((await job.result).error?.kind, 'aborted');
+    await closing;
+    await iterator.return?.();
+  } finally {
+    await client.close();
+  }
+});
+
+test('pooled native control requests keep their submission directory after cwd changes', {
+  timeout: 15_000,
+}, async () => {
+  const origin = process.cwd();
+  const directory = await mkdtemp(join(tmpdir(), 'hbridge-native-cwd-'));
+  const client = createPublishedClient({ bin: coreBin, corePool: { concurrency: 1 } });
+  try {
+    await client.request('protocol.info');
+    await writeFile(join(directory, 'schema.json'), '{"type":"string"}');
+    process.chdir(directory);
+    assert.deepEqual(await client.loadSchema('./schema.json'), { type: 'string' });
+    process.chdir(origin);
+    assert.equal((await client.request<{ version: number }>('protocol.info')).version, 1);
+  } finally {
+    process.chdir(origin);
+    await client.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

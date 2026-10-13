@@ -162,6 +162,11 @@ and reserves final control events so the result remains available. Pools limit t
 snapshot queued inputs, and cancel queued jobs before spawning a core process. Relative paths use the caller's
 submission directory; config-file paths use that file's directory.
 
+`ClientOptions.corePool` enables reusable native workers with bounded concurrency and waiting count/bytes.
+`client.close()` cancels owned native operations and awaits process exit. `pool.runToCompletion()` schedules
+result-only execution without progress retention. See [production services](PRODUCTION.md) for ownership,
+timeouts, limits, Kubernetes shutdown, and a repeatable benchmark.
+
 ## Configuration
 
 Profiles come from `~/.config/llm-bridge/config.json` (`$XDG_CONFIG_HOME`) and an optional explicit `--config` or

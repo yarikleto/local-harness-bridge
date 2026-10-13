@@ -50,6 +50,12 @@ login checks and provider execution. Docker creation must settle before removing
 so a slow/unresponsive daemon may delay cancellation while bounded creation and cleanup finish.
 Use a 120-second transport shutdown allowance; sending SIGKILL can prevent cleanup.
 
+A client may keep a subprocess alive across sequential operations. Use fresh ids, remember that completed
+run ids remain reserved, and rotate the process before exceeding the 128-run connection limit. A reusable
+worker can serve one operation at a time to keep forced termination local to that operation; admission and
+waiting-byte limits belong to the language integration. Keep the launch directory consistent with relative
+path semantics, and retire idle workers when the application no longer needs them.
+
 SDKs should drain stdout concurrently, bound their own replay storage, and preserve final results.
 Input records are bounded to 16 MiB. Each provider record is bounded by `RunSpec.maxRecordBytes` (4 MiB default).
 Response envelopes can include accumulated final text larger than a provider record; SDK response limits

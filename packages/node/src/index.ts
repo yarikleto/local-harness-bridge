@@ -2,7 +2,14 @@ import { createClient } from './client.ts';
 import type { PoolOptions } from './pool.ts';
 import type { RunSpec } from './types.ts';
 
-export { createClient, CoreError, type Client, type ClientOptions, type AgentRun } from './client.ts';
+export {
+  createClient,
+  CoreError,
+  type Client,
+  type ClientOptions,
+  type AgentRun,
+  type CorePoolOptions,
+} from './client.ts';
 export type { Pool, PoolOptions } from './pool.ts';
 export { buildChildEnv, type ChildEnvOptions } from './env.ts';
 export {

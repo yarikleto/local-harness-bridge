@@ -122,6 +122,10 @@ else console.error(result.error?.message ?? result.cleanupIssues?.[0]?.message);
 `runToCompletion()` parses the provider stream in the core without retaining progress events.
 Node.js 22.18+ is needed only for this SDK and examples.
 
+For server workloads, configure `createClient({ corePool: { concurrency: 2 } })` once per application process
+to reuse native workers with bounded admission, then await `client.close()` during shutdown.
+See [production services](docs/PRODUCTION.md) for queue/memory limits, Kubernetes setup, and benchmarking.
+
 ## Node.js examples
 
 [examples/node](examples/node/README.md) includes a basic streaming script and an Express HTTP service.

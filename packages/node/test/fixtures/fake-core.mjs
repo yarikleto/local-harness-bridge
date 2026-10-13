@@ -4,11 +4,13 @@ import { appendFileSync } from 'node:fs';
 
 if (process.argv[2] !== 'rpc') process.exit(17);
 const mode = process.env.FAKE_CORE_MODE ?? 'normal';
+if (process.env.FAKE_CORE_START_LOG) appendFileSync(process.env.FAKE_CORE_START_LOG, `${process.pid}\n`);
 const emit = (id, data) => process.stdout.write(`${JSON.stringify({ version: 1, id, ...data })}\n`);
 let request;
 let timer;
 const done = (error) => {
   clearTimeout(timer);
+  timer = undefined;
   const result = {
     harness: request.params.spec.harness,
     ok: !error,
@@ -23,13 +25,21 @@ const done = (error) => {
   emit(request.id, { event: { type: 'done', result } });
 };
 
-createInterface({ input: process.stdin }).on('line', (line) => {
+const input = createInterface({ input: process.stdin });
+input.on('close', () => {
+  if (request && timer && mode !== 'ignore-cancel' && request.params.spec.prompt !== 'ignore-cancel') {
+    done({ kind: 'aborted', message: 'native input closed' });
+  }
+});
+input.on('line', (line) => {
   const envelope = JSON.parse(line);
   if (process.env.FAKE_CORE_LOG) appendFileSync(process.env.FAKE_CORE_LOG, `${line}\n`);
   if (envelope.method === 'cancel') {
     if (envelope.params.runId !== request?.id) process.exit(18);
     emit(envelope.id, { result: { cancelled: true } });
-    if (mode !== 'ignore-cancel') done({ kind: 'aborted', message: 'cancelled by native core' });
+    if (mode !== 'ignore-cancel' && request.params.spec.prompt !== 'ignore-cancel') {
+      done({ kind: 'aborted', message: 'cancelled by native core' });
+    }
     return;
   }
   if (envelope.method !== 'run') {
@@ -51,7 +61,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     return;
   }
   request = envelope;
-  if (mode === 'exit') {
+  if (mode === 'exit' || request.params.spec.prompt === 'exit-worker') {
     process.stderr.write('core crashed');
     process.exit(23);
   }
@@ -89,9 +99,10 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   if (
     mode === 'wait' ||
     mode === 'ignore-cancel' ||
+    request.params.spec.prompt === 'ignore-cancel' ||
     (mode === 'flood' && envelope.params.stream) ||
     request.params.spec.prompt === 'hold'
   ) {
     timer = setTimeout(() => done(), 20_000);
-  } else timer = setTimeout(() => done(), 10);
+  } else timer = setTimeout(() => done(), request.params.spec.prompt === 'delay' ? 200 : 10);
 });

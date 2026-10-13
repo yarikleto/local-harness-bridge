@@ -47,7 +47,27 @@ const info = await bridge.request('protocol.info');
 const worktrees = await bridge.request('worktree.list', { repo: process.cwd() });
 ```
 
-Control errors reject with `CoreError` (`kind` and `message`). Agent execution failures resolve to a failed `RunResult`. `ClientOptions` also supports `env` for the core environment, `maxResponseBytes`, `cancelGraceMs`, and `requestTimeoutMs`.
+Control errors reject with `CoreError` (`kind` and `message`). Agent execution failures resolve to a failed `RunResult`. Malformed RPC envelopes, including error records without string `kind` and `message` fields, fail the operation through the same error contract. `ClientOptions` also supports `env` for the core environment, `maxResponseBytes`, `cancelGraceMs`, and `requestTimeoutMs`.
+
+Server applications can opt into reusable native processes:
+
+```js
+const bridge = createClient({
+  corePool: { concurrency: 2, maxQueued: 8, maxQueuedBytes: 2 * 1024 * 1024 },
+});
+const pool = bridge.createPool({ concurrency: 2, perHarness: { claude: 1 } });
+const result = await pool.runToCompletion({ harness: 'claude', prompt: 'Review the README' });
+// In the application shutdown workflow, after stopping new requests:
+await bridge.close();
+```
+
+Create the client once per application process. Each native worker serves one operation at a time, so
+cancellation or forced termination does not disrupt another worker. The native waiting queue defaults to
+32 operations and 8 MiB of UTF-8 request frames; exhausted limits fail the operation with an `agent` error.
+Workers retire after 128 operations or 30 idle seconds. Controls include queue waiting in their timeout;
+run execution timeouts begin in the core, so use an `AbortSignal` for an end-to-end deadline.
+`close()` stops native admission, cancels active work, rejects waiting work, and awaits process exit.
+Per-operation processes remain the default. See [production deployment and benchmarking](../../docs/PRODUCTION.md).
 
 Typed helpers (`doctor`, `doctorDocker`, `loadConfig`, `loadSchema`, `resolveSpec`, `createWorktree`, `listWorktrees`, `removeWorktree`, `pruneWorktrees`, and `collectOrphanContainers`) are available both at the package root and on each configured client. They call the native control protocol. Configuration and worktree failures retain the `ConfigError` and `WorktreeError` classes.
 

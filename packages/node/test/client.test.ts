@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { getEventListeners } from 'node:events';
 import {
   CoreError,
   ConfigError,
@@ -189,4 +190,54 @@ test('Docker cleanup helper preserves confirmed partial native outcomes', async 
     assert.deepEqual(error.failures, [{ status: 'failed', name: 'stuck', message: 'daemon timeout' }]);
     return true;
   });
+});
+
+test('pool admits another harness past a capped queue and frees slots before resolving results', async () => {
+  const pool = client('wait').createPool({ concurrency: 3, perHarness: { claude: 1, codex: 1 } });
+  const first = pool.run(spec);
+  const blocked = pool.run(spec);
+  const other = pool.run({ ...spec, harness: 'codex' });
+  assert.equal(pool.active, 2);
+  assert.equal(pool.queued, 1);
+  const events = first[Symbol.asyncIterator]();
+  try {
+    await events.next();
+    first.abort();
+    await first.result;
+    assert.equal(pool.active, 2);
+    assert.equal(pool.queued, 0);
+  } finally {
+    first.abort();
+    blocked.abort();
+    other.abort();
+    await Promise.all([first.result, blocked.result, other.result]);
+    await events.return?.();
+  }
+  assert.equal(pool.active, 0);
+});
+
+test('pool detaches queued cancellation listeners on cancellation and admission', async () => {
+  const pool = client('wait').createPool({ concurrency: 1 });
+  const shutdown = new AbortController();
+  const first = pool.run(spec);
+  const cancelled = pool.run({ ...spec, signal: shutdown.signal });
+  const admitted = pool.run({ ...spec, signal: shutdown.signal });
+  try {
+    assert.equal(getEventListeners(shutdown.signal, 'abort').length, 2);
+    cancelled.abort();
+    await cancelled.result;
+    assert.equal(getEventListeners(shutdown.signal, 'abort').length, 1);
+    first.abort();
+    await first.result;
+    assert.equal(getEventListeners(shutdown.signal, 'abort').length, 0);
+    shutdown.abort();
+    assert.equal((await admitted.result).error?.kind, 'aborted');
+  } finally {
+    first.abort();
+    cancelled.abort();
+    admitted.abort();
+    await Promise.all([first.result, cancelled.result, admitted.result]);
+  }
+  assert.equal(pool.active, 0);
+  assert.equal(pool.queued, 0);
 });

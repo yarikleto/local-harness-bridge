@@ -2,15 +2,21 @@ import type { AgentEvent, RunError, RunResult } from './types.ts';
 
 // Covers captured fixtures and substantial tool payloads; callers can choose another finite budget.
 export const DEFAULT_EVENT_BUFFER_BYTES = 8 * 1024 * 1024;
+// Avoid moving the unread suffix on every read while bounding consumed array slots.
+const QUEUE_COMPACTION_THRESHOLD = 1024;
+
+interface BufferedEvent {
+  value: AgentEvent;
+  bytes: number;
+}
 
 /** Internal single-consumer replay channel. Accounting is the UTF-8 size of each event's JSON. */
 export class EventChannel implements AsyncIterable<AgentEvent> {
-  #buffer: AgentEvent[] = [];
-  #sizes: number[] = [];
+  #buffer: (BufferedEvent | undefined)[] = [];
+  #head = 0;
   #bytes = 0;
   #waiter: ((result: IteratorResult<AgentEvent>) => void) | undefined;
   #closed = false;
-  #detached = false;
   #claimed = false;
   readonly budget: number;
   overflowError: RunError | undefined;
@@ -22,7 +28,7 @@ export class EventChannel implements AsyncIterable<AgentEvent> {
 
   /** False means replay overflowed; the owner must request execution cancellation. */
   push(value: AgentEvent): boolean {
-    if (this.#closed || this.#detached) return true;
+    if (this.#closed) return true;
     if (this.overflowError) return false;
     if (this.#waiter) {
       const waiter = this.#waiter;
@@ -48,14 +54,13 @@ export class EventChannel implements AsyncIterable<AgentEvent> {
       return false;
     }
     this.#bytes += bytes;
-    this.#buffer.push(value);
-    this.#sizes.push(bytes);
+    this.#buffer.push({ value, bytes });
     return true;
   }
 
   /** The overflow diagnostic and one final result are reserved outside the replay budget. */
   finish(result: RunResult): void {
-    if (this.#closed || this.#detached) return;
+    if (this.#closed) return;
     if (this.overflowError) this.#publish({ type: 'error', error: this.overflowError });
     this.#publish({ type: 'done', result });
     this.close();
@@ -66,8 +71,7 @@ export class EventChannel implements AsyncIterable<AgentEvent> {
     this.#waiter = undefined;
     if (waiter) waiter({ value, done: false });
     else {
-      this.#buffer.push(value);
-      this.#sizes.push(0);
+      this.#buffer.push({ value, bytes: 0 });
     }
   }
 
@@ -84,28 +88,46 @@ export class EventChannel implements AsyncIterable<AgentEvent> {
       [Symbol.asyncIterator]() {
         return this;
       },
-      next: () => {
-        if (this.#waiter) return Promise.reject(new Error('only one pending event next() is supported'));
-        const value = this.#buffer.shift();
-        if (value) {
-          // Retain the insertion-time size: provider objects need not remain unchanged.
-          // Reserved completion/control events carry size zero.
-          this.#bytes -= this.#sizes.shift()!;
-          return Promise.resolve({ value, done: false });
-        }
-        if (this.#closed || this.#detached) return Promise.resolve({ value: undefined, done: true });
-        return new Promise((resolve) => {
-          this.#waiter = resolve;
-        });
-      },
-      return: () => {
-        this.#detached = true;
-        this.#buffer = [];
-        this.#sizes = [];
-        this.#bytes = 0;
-        this.close();
-        return Promise.resolve({ value: undefined, done: true });
-      },
+      next: () => this.#next(),
+      return: () => this.#detach(),
     };
+  }
+
+  #next(): Promise<IteratorResult<AgentEvent>> {
+    if (this.#waiter) return Promise.reject(new Error('only one pending event next() is supported'));
+    const event = this.#takeBuffered();
+    if (event) {
+      // Retain insertion-time accounting even if the caller later mutates an event.
+      // Reserved completion events carry size zero.
+      this.#bytes -= event.bytes;
+      return Promise.resolve({ value: event.value, done: false });
+    }
+    if (this.#closed) return Promise.resolve({ value: undefined, done: true });
+    return new Promise((resolve) => {
+      this.#waiter = resolve;
+    });
+  }
+
+  #takeBuffered(): BufferedEvent | undefined {
+    const event = this.#buffer[this.#head];
+    if (!event) return undefined;
+    // Release consumed event references even before the array needs compaction.
+    this.#buffer[this.#head++] = undefined;
+    if (this.#head === this.#buffer.length) {
+      this.#buffer = [];
+      this.#head = 0;
+    } else if (this.#head >= QUEUE_COMPACTION_THRESHOLD && this.#head >= this.#buffer.length / 2) {
+      this.#buffer = this.#buffer.slice(this.#head);
+      this.#head = 0;
+    }
+    return event;
+  }
+
+  #detach(): Promise<IteratorResult<AgentEvent>> {
+    this.#buffer = [];
+    this.#head = 0;
+    this.#bytes = 0;
+    this.close();
+    return Promise.resolve({ value: undefined, done: true });
   }
 }

@@ -1,10 +1,12 @@
 import { resolve } from 'node:path';
 import { createControls, type Controls } from './controls.ts';
-import { EventChannel } from './event-channel.ts';
+import { requestControl } from './control-request.ts';
+import { CoreProcessPool, type CorePoolOptions } from './core-process-pool.ts';
+import { startRun } from './run-session.ts';
 import { createPoolWithStarter, type Pool, type PoolOptions } from './pool.ts';
 import { snapshotRunSpec, type RunSnapshot } from './run-snapshot.ts';
-import { RpcTransport, type TransportOptions } from './transport.ts';
-import type { AgentEvent, RunError, RunResult, RunSpec } from './types.ts';
+import type { TransportOptions } from './transport.ts';
+import type { AgentEvent, RunResult, RunSpec } from './types.ts';
 
 export interface AgentRun extends AsyncIterable<AgentEvent> {
   readonly result: Promise<RunResult>;
@@ -22,6 +24,8 @@ export interface ClientOptions {
   cancelGraceMs?: number;
   /** Timeout for control requests; defaults to 120 seconds. RunSpec.timeoutMs governs provider runs. */
   requestTimeoutMs?: number;
+  /** Opt into bounded, reusable native processes for server workloads. Call client.close() at shutdown. */
+  corePool?: CorePoolOptions;
 }
 
 export interface Client extends Controls {
@@ -30,16 +34,13 @@ export interface Client extends Controls {
   createPool(options: PoolOptions): Pool;
   /** Version 1 control RPC, e.g. doctor, worktree.add/list/remove/prune, config.*, docker.gc. */
   request<T = unknown>(method: string, params?: Record<string, unknown>): Promise<T>;
+  /** Stop admission, cancel owned operations, and await native process cleanup and exit. Idempotent. */
+  close(): Promise<void>;
 }
 
-export class CoreError extends Error {
-  readonly kind: string;
-  constructor(kind: string, message: string) {
-    super(message);
-    this.name = 'CoreError';
-    this.kind = kind;
-  }
-}
+export type { CorePoolOptions } from './core-process-pool.ts';
+
+export { CoreError } from './control-request.ts';
 
 export function createClient(options: ClientOptions = {}): Client {
   const configuredBin = options.bin ?? process.env.HBRIDGE_BIN ?? 'hbridge';
@@ -52,179 +53,19 @@ export function createClient(options: ClientOptions = {}): Client {
   };
   const cancelGraceMs = positiveInteger(options.cancelGraceMs ?? 120_000, 'cancelGraceMs');
   const requestTimeoutMs = positiveInteger(options.requestTimeoutMs ?? 120_000, 'requestTimeoutMs');
+  const transport = new CoreProcessPool(transportOptions, cancelGraceMs, options.corePool);
 
-  const start = (snapshot: RunSnapshot, stream = true): AgentRun => {
-    const spec = snapshot.spec;
-    const channel = new EventChannel(spec?.eventBufferBytes);
-    const started = Date.now();
-    let settle!: (result: RunResult) => void;
-    const result = new Promise<RunResult>((resolveResult) => {
-      settle = resolveResult;
-    });
-    let finished = false;
-    let connection: RpcTransport | undefined;
-    let forcedError: RunError | undefined;
-    let cancelTimer: ReturnType<typeof setTimeout> | undefined;
-    const signal = spec?.signal instanceof AbortSignal ? spec.signal : undefined;
-
-    const finish = (value: RunResult) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(cancelTimer);
-      signal?.removeEventListener('abort', abort);
-      connection?.close();
-      if (forcedError) value = { ...value, ok: false, error: forcedError };
-      if (stream) channel.finish(value);
-      else channel.close();
-      settle(value);
-    };
-    const failure = (
-      error: RunError,
-      exitCode: number | null = null,
-      processSignal: string | null = null,
-      stderr = '',
-    ) => {
-      finish({
-        harness: spec?.harness ?? 'claude',
-        ok: false,
-        text: '',
-        error,
-        exitCode,
-        signal: processSignal,
-        durationMs: Date.now() - started,
-        stderr,
-      });
-    };
-    const cancel = (error?: RunError) => {
-      if (finished) return;
-      if (error) forcedError ??= error;
-      if (!connection) {
-        failure(forcedError ?? { kind: 'aborted', message: 'run aborted before native core started' });
-        return;
-      }
-      connection.send('2', 'cancel', { runId: '1' });
-      if (!cancelTimer) {
-        cancelTimer = setTimeout(() => {
-          connection?.terminate();
-          failure(forcedError ?? { kind: 'aborted', message: 'native core did not complete cancellation in time' });
-        }, cancelGraceMs);
-        cancelTimer.unref();
-      }
-    };
-    const abort = () => cancel();
-
-    // Publication is asynchronous even for an invalid/already-aborted submission.
-    queueMicrotask(() => {
-      if (finished) return;
-      if (snapshot.error) {
-        failure(snapshot.error);
-        return;
-      }
-      if (signal?.aborted) {
-        failure({ kind: 'aborted', message: 'run aborted before native core started' });
-        return;
-      }
-      signal?.addEventListener('abort', abort, { once: true });
-      try {
-        connection = new RpcTransport(
-          transportOptions,
-          snapshot.origin,
-          (message) => {
-            if (finished || message.id !== '1') return;
-            if (message.error) {
-              const error = normalizeError(message.error);
-              failure(error);
-              return;
-            }
-            const event = message.event;
-            if (!isEvent(event)) {
-              cancel({ kind: 'agent', message: 'native core returned an invalid agent event' });
-              return;
-            }
-            if (event.type === 'done') {
-              if (!isResult(event.result)) {
-                cancel({ kind: 'agent', message: 'native core returned an invalid run result' });
-                return;
-              }
-              finish(event.result);
-            } else if (stream && !channel.push(event)) cancel(channel.overflowError);
-          },
-          (message, spawnFailure) => {
-            if (spawnFailure) failure({ kind: 'spawn', message });
-            else {
-              cancel({ kind: 'agent', message });
-              // A broken response stream cannot reliably deliver done. EOF still lets the core cancel and clean up.
-              connection?.endInput();
-            }
-          },
-          (code, processSignal, stderr) => {
-            if (!finished)
-              failure(
-                forcedError ?? { kind: 'agent', message: 'native core exited before returning done' },
-                code,
-                processSignal,
-                stderr,
-              );
-          },
-        );
-        const { signal: _signal, eventBufferBytes: _budget, ...wireSpec } = spec;
-        connection.send('1', 'run', { spec: wireSpec, stream });
-      } catch (error) {
-        connection?.terminate();
-        failure({ kind: 'spawn', message: error instanceof Error ? error.message : String(error) });
-      }
-    });
-
-    return { result, abort, [Symbol.asyncIterator]: () => channel[Symbol.asyncIterator]() };
-  };
+  const start = (snapshot: RunSnapshot) => startRun(snapshot, { transport, cancelGraceMs, delivery: 'events' });
+  const startResult = (snapshot: RunSnapshot) => startRun(snapshot, { transport, cancelGraceMs, delivery: 'result' });
 
   const api: Omit<Client, keyof Controls> = {
     run: (spec) => start(snapshotRunSpec(spec)),
-    runToCompletion: (spec) => start(snapshotRunSpec(spec), false).result,
-    createPool: (poolOptions) => createPoolWithStarter(poolOptions, start),
+    runToCompletion: (spec) => startResult(snapshotRunSpec(spec)).result,
+    createPool: (poolOptions) => createPoolWithStarter(poolOptions, { events: start, result: startResult }),
     request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-      if (typeof method !== 'string' || method.length === 0 || method === 'run' || method === 'cancel') {
-        return Promise.reject(new TypeError('request requires a control method; use run() for agent execution'));
-      }
-      return new Promise<T>((resolveResult, reject) => {
-        let finished = false;
-        let connection: RpcTransport | undefined;
-        const timer = setTimeout(() => {
-          connection?.terminate();
-          settle(new CoreError('timeout', `native core request timed out after ${requestTimeoutMs} ms`));
-        }, requestTimeoutMs);
-        timer.unref();
-        const settle = (error?: Error, value?: unknown) => {
-          if (finished) return;
-          finished = true;
-          clearTimeout(timer);
-          connection?.close();
-          if (error) reject(error);
-          else resolveResult(value as T);
-        };
-        try {
-          connection = new RpcTransport(
-            transportOptions,
-            process.cwd(),
-            (message) => {
-              if (message.id !== '1') return;
-              if (message.error) settle(new CoreError(message.error.kind, message.error.message));
-              else if ('result' in message) settle(undefined, message.result);
-              else settle(new CoreError('agent', 'native core returned an invalid control response'));
-            },
-            (message, spawnFailure) => settle(new CoreError(spawnFailure ? 'spawn' : 'agent', message)),
-            (_code, _signal, stderr) => {
-              if (!finished)
-                settle(new CoreError('agent', `native core exited without a response${stderr ? `: ${stderr}` : ''}`));
-            },
-          );
-          connection.send('1', method, params);
-        } catch (error) {
-          connection?.terminate();
-          settle(error instanceof Error ? error : new Error(String(error)));
-        }
-      });
+      return requestControl<T>(method, params, { transport, timeoutMs: requestTimeoutMs });
     },
+    close: () => transport.close(),
   };
   return Object.assign(api, createControls(api));
 }
@@ -233,51 +74,4 @@ function positiveInteger(value: number, name: string): number {
   if (!Number.isSafeInteger(value) || value <= 0 || value > 2 ** 31 - 1)
     throw new RangeError(`${name} must be a positive integer at most 2147483647`);
   return value;
-}
-
-function normalizeError(error: { kind: string; message: string }): RunError {
-  const kinds = [
-    'auth',
-    'billing',
-    'rate_limit',
-    'timeout',
-    'aborted',
-    'spawn',
-    'invalid_spec',
-    'schema',
-    'event_overflow',
-    'agent',
-  ];
-  return { kind: (kinds.includes(error.kind) ? error.kind : 'agent') as RunError['kind'], message: error.message };
-}
-
-function isEvent(value: unknown): value is AgentEvent {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as AgentEvent).type === 'string' &&
-    [
-      'start',
-      'text',
-      'reasoning',
-      'tool_call',
-      'tool_result',
-      'usage',
-      'rate_limit',
-      'error',
-      'unknown',
-      'done',
-    ].includes((value as AgentEvent).type)
-  );
-}
-
-function isResult(value: unknown): value is RunResult {
-  if (typeof value !== 'object' || value === null) return false;
-  const result = value as RunResult;
-  return (
-    typeof result.ok === 'boolean' &&
-    typeof result.text === 'string' &&
-    typeof result.durationMs === 'number' &&
-    typeof result.stderr === 'string'
-  );
 }

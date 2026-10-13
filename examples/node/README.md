@@ -34,4 +34,9 @@ curl http://127.0.0.1:3000/run \
 
 The server listens on localhost, accepts only a prompt, uses a fixed workspace and `read-only` permission, limits execution to two concurrent runs and eight queued requests, and cancels an active or queued run if the HTTP client disconnects. SIGINT and SIGTERM stop accepting connections and cancel all active and queued runs, allowing native cleanup to finish. The CLI example also cancels on either signal and waits for cleanup.
 
+The standalone server reuses up to two native core processes and uses result-only execution, so final-response
+requests do not transport or retain intermediate events. Shutdown closes the configured client and waits for
+native process exit. When embedding `createExampleApp`, supply a configured `bridge` and own its shutdown.
+See [production services](../../docs/PRODUCTION.md) for Kubernetes termination and resource sizing.
+
 Successful runs return HTTP 200; agent failures return HTTP 502 with the `RunResult`. Empty/invalid prompts and malformed JSON return 400, full queues return 429, oversized request bodies return 413, and unsupported body encodings or charsets return 415. Unexpected application errors are logged on the server and return 500 without internal details. During shutdown the app rejects new runs with 503. When embedding `createExampleApp`, pass an `AbortSignal` as `signal` to cancel its runs during your own server shutdown.
