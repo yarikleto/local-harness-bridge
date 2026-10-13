@@ -7,13 +7,23 @@ const job = run({
   permission: 'read-only',
 });
 
-process.once('SIGINT', () => job.abort());
-for await (const event of job) {
-  if (event.type === 'text') process.stdout.write(event.text);
-}
-const result = await job.result;
-process.stdout.write('\n');
-if (!isSuccessfulResult(result)) {
-  console.error(result.error ?? result.cleanupIssues);
-  process.exitCode = 1;
+const cancel = () => job.abort();
+process.once('SIGINT', cancel);
+process.once('SIGTERM', cancel);
+try {
+  for await (const event of job) {
+    if (event.type === 'text') process.stdout.write(event.text);
+  }
+  const result = await job.result;
+  process.stdout.write('\n');
+  if (!isSuccessfulResult(result)) {
+    console.error(result.error ?? result.cleanupIssues);
+    process.exitCode = 1;
+  }
+} finally {
+  // If streaming fails, cancellation must finish native cleanup before this script exits.
+  job.abort();
+  await job.result;
+  process.removeListener('SIGINT', cancel);
+  process.removeListener('SIGTERM', cancel);
 }
