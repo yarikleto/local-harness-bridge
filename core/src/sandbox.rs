@@ -181,6 +181,10 @@ pub async fn plan_launch(
         for dir in &workspaces {
             mounts.add(dir, writable)?;
         }
+        // Providers read attached images at their host path, so each file appears there read-only.
+        for image in strings(spec.get("images")) {
+            mounts.add(image, false)?;
+        }
         let extra_mounts = strings(options.get("mounts"));
         for dir in &extra_mounts {
             mounts.add(dir, true)?;
@@ -639,6 +643,28 @@ mod tests {
         mounts.add("/repo/.git/objects", false).unwrap();
         assert_eq!(mounts.flags().len(), 4);
         assert_eq!(csv_field("source=/tmp/a,\"b"), "\"source=/tmp/a,\"\"b\"");
+    }
+
+    #[tokio::test]
+    async fn docker_mounts_images_readonly() {
+        // Edit permission makes workspaces writable; attached images stay read-only regardless.
+        let spec = json!({
+            "harness":"codex", "permission":"edit", "sandbox":{"kind":"docker"},
+            "images":["/photos/a.png", "/other/b.jpg"]
+        });
+        let plan = plan_launch(&spec, Path::new("/tmp/test"), &[], &[], true, false)
+            .await
+            .unwrap();
+        let mounts: Vec<&str> = plan
+            .create_args
+            .windows(2)
+            .filter(|pair| pair[0] == "--mount")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        for image in ["/photos/a.png", "/other/b.jpg"] {
+            let expected = format!("type=bind,source={image},target={image},readonly");
+            assert!(mounts.contains(&expected.as_str()), "{mounts:?}");
+        }
     }
 
     #[tokio::test]

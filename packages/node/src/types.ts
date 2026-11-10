@@ -23,6 +23,12 @@ export interface RunSpec {
   cwd?: string;
   /** Extra directories the agent may access besides `cwd`. */
   addDirs?: string[];
+  /**
+   * Image files attached to the prompt: at most 10 `png`/`jpg`/`jpeg`/`webp` files of at most 20 MiB each,
+   * relative paths resolved against the core's working directory. Codex attaches them natively; Claude is
+   * told their paths and opens them with its Read tool. Docker mounts each read-only.
+   */
+  images?: string[];
   /** Defaults to `read-only`. */
   permission?: Permission;
   /** Appended to the harness's own system prompt. */

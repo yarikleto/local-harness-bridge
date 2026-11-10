@@ -115,6 +115,7 @@ hbridge docker gc
 ```
 
 Workspace/addDirs modes follow the requested permission. `sandbox.mounts` are explicit writable mounts.
+Attached `images` are mounted read-only at their host path.
 Nested mounts retain the nearest ancestor's access mode. Read-only Git overlays protect exposed config files,
 hooks and linked metadata redirects from modification while ordinary files, indexes and objects remain writable.
 Config includes, exposed additional config sources, symlinked protected paths/hooks, conflicting writable mounts,
