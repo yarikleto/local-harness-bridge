@@ -1195,6 +1195,19 @@ mod tests {
     }
 
     #[test]
+    fn codex_output_schema_keeps_key_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let schema = r#"{"type":"object","required":["zeta","mike","alpha"],"properties":{"zeta":{"type":"string"},"mike":{"type":"string"},"alpha":{"type":"string"}}}"#;
+        let spec: Value = serde_json::from_str(&format!(
+            r#"{{"harness":"codex","sandbox":false,"schema":{schema}}}"#
+        ))
+        .unwrap();
+        invocation(&spec, tmp.path()).unwrap();
+        let written = std::fs::read_to_string(tmp.path().join("output-schema.json")).unwrap();
+        assert_eq!(written, schema);
+    }
+
+    #[test]
     fn claude_prompt_lists_images_and_adds_dirs() {
         let tmp = tempfile::tempdir().unwrap();
         let spec = json!({
