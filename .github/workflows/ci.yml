@@ -31,6 +31,7 @@ jobs:
         with:
           name: hbridge-${{ matrix.os }}
           path: core/target/release/hbridge
+          retention-days: 3
 
   node:
     runs-on: ubuntu-latest
