@@ -67,6 +67,7 @@ must account for this (Node SDK `maxResponseBytes`, 16 MiB default).
 | --- | --- |
 | `harness`, `prompt` | Required: `claude` or `codex`, nonempty string |
 | `cwd`, `addDirs` | Optional working directory / extra directory strings; relative to core launch cwd |
+| `images` | Optional, default `[]`: at most 10 image paths (`png`, `jpg`, `jpeg`, `webp`; each a regular file of at most 20 MiB), relative to core launch cwd. Codex receives `-i`; Claude gets each image directory as an add-dir and the paths appended to the prompt for its Read tool. Docker mounts each read-only. A violation fails with `invalid_spec` naming the entry |
 | `permission` | `read-only` (default), `edit`, `full` |
 | `model`, `effort` | Optional model; `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `systemPrompt`, `resume` | Optional appended instructions / earlier session UUID |

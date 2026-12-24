@@ -27,6 +27,21 @@ Harness Bridge is a native core with separate language integrations. Preserve th
 
 ## Clean code
 
+- Write declarative code at application and orchestration boundaries. Entry points, routes, and public
+  operations should read as a short description of the intended workflow: configuration and calls to
+  named domain operations. Put implementation mechanics behind those operations.
+- Keep each function at one level of abstraction. Do not mix a business scenario with JSON decoding,
+  subprocess wiring, event draining, timer management, signal listeners, or resource cleanup. Encapsulate
+  those details in focused functions or modules with intention-revealing interfaces.
+- Abstractions must own the behavior they hide. A run/session/server abstraction should manage its own
+  listeners, cancellation, completion, and cleanup; callers should not have to reconstruct its lifecycle.
+  Keep failure, cancellation, and resource ownership explicit in its contract.
+- Prefer declarative configuration and existing higher-level APIs over manually coordinating lower-level
+  primitives. When the needed operation is missing, introduce the smallest abstraction in the layer that
+  owns it. Keep execution policy in the core and transport/scheduling in the SDK.
+- Treat examples as demonstrations of how an application uses the library. Keep the main scenario easy
+  to read; move necessary application plumbing into clearly named local modules. If the plumbing belongs
+  to the library, encapsulate it there instead of teaching every consumer to repeat it.
 - Give each function and module a clear responsibility. Separate decoding, validation, policy, and side effects
   so each can be understood without tracing an entire run. Split growing files along real responsibilities;
   do not keep appending unrelated behavior to a large module.
@@ -34,8 +49,10 @@ Harness Bridge is a native core with separate language integrations. Preserve th
   expressions, positional tuples with unclear meanings, and boolean parameters that obscure a call's purpose.
 - Model related state explicitly. Use enums for mutually exclusive states and small structures for related
   arguments. Do not add more independent flags or long parameter lists to represent a lifecycle.
-- Extract helpers when they name a meaningful operation or remove shared behavior. Avoid generic `utils`
-  collections, speculative frameworks, one-use abstraction layers, and unrelated refactoring.
+- Extract helpers when they name a meaningful operation, hide implementation details, or remove shared
+  behavior. A single-use abstraction is appropriate when it isolates a real responsibility and simplifies
+  its caller. Avoid generic `utils` collections, speculative frameworks, trivial forwarding wrappers,
+  and unrelated refactoring.
 - Keep one authoritative implementation of each policy. Share domain rules, not coincidentally similar syntax.
 - Name constants for limits and defaults; document their units and why they exist. Do not change a limit,
   timeout, permission, or billing default as an incidental cleanup.
@@ -140,3 +157,16 @@ HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider yarn test:docker
   credentials, and generated logs from commits.
 - Review the final diff. Report what changed, what was checked, and any remaining compatibility or validation
   limitation. Do not claim untested behavior or an unmeasured performance improvement.
+- Review entry points and orchestration code for exposed implementation mechanics. A reader should be able
+  to understand the scenario from operation names and configuration without tracing lifecycle plumbing.
+
+<!-- CODEGRAPH_START -->
+## CodeGraph
+
+In repositories indexed by CodeGraph (a `.codegraph/` directory exists at the repo root), reach for it BEFORE grep/find or reading files when you need to understand or locate code:
+
+- **MCP tool** (when available): `codegraph_explore` answers most code questions in one call — the relevant symbols' verbatim source plus the call paths between them, including dynamic-dispatch hops grep can't follow. Name a file or symbol in the query to read its current line-numbered source. If it's listed but deferred, load it by name via tool search.
+- **Shell** (always works): `codegraph explore "<symbol names or question>"` prints the same output.
+
+If there is no `.codegraph/` directory, skip CodeGraph entirely — indexing is the user's decision.
+<!-- CODEGRAPH_END -->

@@ -5,6 +5,7 @@
     "moduleResolution": "nodenext",
     "lib": ["es2023"],
     "types": ["node"],
+    "paths": { "harness-bridge": ["./src/index.ts"] },
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "erasableSyntaxOnly": true,
