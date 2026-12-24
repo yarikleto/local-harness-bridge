@@ -18,6 +18,17 @@ credentials.json
 .claude/
 .codex/
 
+# Personal coding-agent configuration; shared project rules live in AGENTS.md
+.codegraph/
+.cursor/
+.factory/
+.gemini/
+.grok/
+.kimi-code/
+.mcp.json
+GEMINI.md
+opencode.jsonc
+
 # Local development notes, caches and generated output
 .local/
 .worktrees/
