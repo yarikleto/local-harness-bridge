@@ -2,7 +2,7 @@
 
 This package is the Node.js integration for the native Rust core. Provider invocation, permissions, configuration, Docker, worktrees, parsing, and cleanup run in `hbridge`. The package communicates with the executable over version 1 JSONL RPC and has no native Node addon or Rust source dependency.
 
-Install the native `hbridge` executable separately, then install this package. By default it uses `HBRIDGE_BIN` or `hbridge` on your `PATH`.
+Install the native `hbridge` executable [separately](https://github.com/yarikleto/harness-bridge#install), then install this package. Requires Node.js 22.18+ on macOS or Linux. By default it uses `HBRIDGE_BIN` or `hbridge` on your `PATH`.
 
 ```js
 import { createClient, isSuccessfulResult } from 'harness-bridge';
@@ -67,10 +67,10 @@ cancellation or forced termination does not disrupt another worker. The native w
 Workers retire after 128 operations or 30 idle seconds. Controls include queue waiting in their timeout;
 run execution timeouts begin in the core, so use an `AbortSignal` for an end-to-end deadline.
 `close()` stops native admission, cancels active work, rejects waiting work, and awaits process exit.
-Per-operation processes remain the default. See [production deployment and benchmarking](../../docs/PRODUCTION.md).
+Per-operation processes remain the default. See [production deployment and benchmarking](https://github.com/yarikleto/harness-bridge/blob/main/docs/PRODUCTION.md).
 
 Typed helpers (`doctor`, `doctorDocker`, `loadConfig`, `loadSchema`, `resolveSpec`, `createWorktree`, `listWorktrees`, `removeWorktree`, `pruneWorktrees`, and `collectOrphanContainers`) are available both at the package root and on each configured client. They call the native control protocol. Configuration and worktree failures retain the `ConfigError` and `WorktreeError` classes.
 
 Cancellation waits for native provider and resource cleanup. A slow Docker daemon may consume part of the bounded cleanup budget, so the default `cancelGraceMs` is 120 seconds; reducing it can force termination before the core finishes cleanup. Control requests also have a 120-second default timeout.
 
-Runnable examples live in [`examples/node`](../../examples/node), including an Express server that imports this package, limits concurrency, fixes the workspace and permission, and cancels a job when its HTTP client disconnects.
+Runnable examples live in [`examples/node`](https://github.com/yarikleto/harness-bridge/tree/main/examples/node), including an Express server that imports this package, limits concurrency, fixes the workspace and permission, and cancels a job when its HTTP client disconnects.
