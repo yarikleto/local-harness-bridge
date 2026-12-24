@@ -29,6 +29,7 @@ Provider versions in [the embedded Dockerfile](../core/docker/Dockerfile) match 
 | `-e, --effort` | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; minimal maps to low |
 | `-p, --permission` | `read-only` (default), `edit`, or `full` |
 | `-C, --cwd`, `--add-dir` | Workspace and extra accessible directories |
+| `--attach-image` | Image attached to the prompt (repeatable, at most 10); `--image` selects the Docker image instead |
 | `-s, --system` | Appended instructions, at most 100 KiB |
 | `-r, --resume` | Earlier session UUID |
 | `--schema` | JSON Schema filename or inline object |
@@ -185,7 +186,7 @@ Defaults, selected profile, and caller overrides layer in that order; `env` maps
 }
 ```
 
-Path-like bin, cwd, addDirs, sandbox mounts and schema filenames resolve relative to their config file.
+Path-like bin, cwd, addDirs, images, sandbox mounts and schema filenames resolve relative to their config file.
 Unknown profile/sandbox keys and wrong field types are errors; partial profiles may omit fields filled later.
 Complete runs require a provider and nonempty prompt and reject simultaneous resume/ephemeral settings.
 

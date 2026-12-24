@@ -104,6 +104,9 @@ struct Run {
     /// Extra directory the agent may access (repeatable).
     #[arg(long)]
     add_dir: Vec<String>,
+    /// Image file attached to the prompt (repeatable, at most 10).
+    #[arg(long, value_name = "FILE")]
+    attach_image: Vec<String>,
     /// Instructions appended to the provider system prompt.
     #[arg(short = 's', long)]
     system: Option<String>,
@@ -248,6 +251,7 @@ async fn run_spec(run: &Run) -> Result<Value, String> {
             || run.permission.is_some()
             || run.cwd.is_some()
             || !run.add_dir.is_empty()
+            || !run.attach_image.is_empty()
             || run.system.is_some()
             || run.resume.is_some()
             || run.schema.is_some()
@@ -297,6 +301,9 @@ async fn run_spec(run: &Run) -> Result<Value, String> {
     }
     if !run.add_dir.is_empty() {
         overrides["addDirs"] = json!(run.add_dir);
+    }
+    if !run.attach_image.is_empty() {
+        overrides["images"] = json!(run.attach_image);
     }
     if !run.harness_args.is_empty() {
         overrides["extraArgs"] = json!(run.harness_args);

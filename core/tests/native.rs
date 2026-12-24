@@ -371,6 +371,79 @@ async fn native_cli_runs_with_only_system_tools_on_path() {
     assert_eq!(result["text"], "OK");
 }
 
+/// Runs `hbridge run` in `dir` against the fake Codex provider configured by `dir/config.json`.
+async fn cli_run(dir: &Path, args: &[&str]) -> std::process::Output {
+    let command = Command::new(env!("CARGO_BIN_EXE_hbridge"))
+        .args(["run", "--format", "json"])
+        .args(args)
+        .current_dir(dir)
+        .env("LLMB_CONFIG", dir.join("config.json"))
+        .env("XDG_CONFIG_HOME", dir)
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    timeout(Duration::from_secs(12), command)
+        .await
+        .expect("native CLI did not finish")
+        .unwrap()
+}
+
+#[tokio::test]
+async fn native_cli_attaches_images_relative_to_its_working_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    // The CLI reports resolved paths; macOS temporary directories are themselves behind a symlink.
+    let dir = tmp.path().canonicalize().unwrap();
+    let dump = dir.join("dump.json");
+    let mut defaults = spec("codex", "ok");
+    defaults.as_object_mut().unwrap().remove("prompt");
+    defaults["env"]["FAKE_DUMP"] = json!(dump);
+    std::fs::write(
+        dir.join("config.json"),
+        json!({"defaults":defaults}).to_string(),
+    )
+    .unwrap();
+    for name in ["a.png", "b.jpg"] {
+        std::fs::write(dir.join(name), b"image").unwrap();
+    }
+
+    let output = cli_run(
+        &dir,
+        &[
+            "--attach-image",
+            "a.png",
+            "--attach-image",
+            "b.jpg",
+            "describe",
+        ],
+    )
+    .await;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let argv = read_json(&dump)["argv"].clone();
+    let attached: Vec<&str> = argv
+        .as_array()
+        .unwrap()
+        .windows(2)
+        .filter(|pair| pair[0] == "-i")
+        .map(|pair| pair[1].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        attached,
+        [
+            dir.join("a.png").to_str().unwrap(),
+            dir.join("b.jpg").to_str().unwrap()
+        ]
+    );
+
+    let conflict = cli_run(&dir, &["--spec", "run.json", "--attach-image", "a.png"]).await;
+    assert_eq!(conflict.status.code(), Some(2));
+    let message = String::from_utf8_lossy(&conflict.stderr);
+    assert!(message.contains("--spec cannot be combined"), "{message}");
+}
+
 async fn rpc() -> (Child, ChildStdin, Lines<BufReader<ChildStdout>>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_hbridge"))
         .arg("rpc")

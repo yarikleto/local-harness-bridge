@@ -13,7 +13,7 @@ The first tagged release.
 - Subscription checks before each run; API-key billing requires explicit opt-in.
 - A version 1 JSONL protocol (`hbridge rpc`) for use from any language.
 - The `harness-bridge` Node.js SDK with streaming, cancellation, pools, and reusable native workers.
-- Image attachments through `RunSpec.images`.
+- Image attachments through `RunSpec.images`, configuration profiles, and `hbridge run --attach-image`.
 - Structured output, session resume, configuration profiles, and managed Git worktrees.
 - Descriptions for every `hbridge run` option in `--help`.
 

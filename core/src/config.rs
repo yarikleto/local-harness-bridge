@@ -89,6 +89,7 @@ fn profile(value: &Value, base: &Path) -> Result<Value, String> {
         "effort",
         "cwd",
         "addDirs",
+        "images",
         "permission",
         "systemPrompt",
         "resume",
@@ -138,8 +139,7 @@ fn profile(value: &Value, base: &Path) -> Result<Value, String> {
             }
         }
     }
-    {
-        let key = "addDirs";
+    for key in ["addDirs", "images"] {
         if let Some(items) = out[key].as_array() {
             out[key] = Value::Array(
                 items
@@ -231,6 +231,23 @@ mod tests {
         assert_eq!(
             spec["cwd"],
             tmp.path().join("repo").to_string_lossy().as_ref()
+        );
+    }
+    #[test]
+    fn profile_images_resolve_against_their_config_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.json");
+        fs::write(
+            &path,
+            r#"{"profiles":{"look":{"harness":"codex","images":["pics/a.png","/shared/b.jpg"]}}}"#,
+        )
+        .unwrap();
+        let data = load(&[path], &[]).unwrap();
+        let spec = resolve(&data["config"], Some("look"), &json!({"prompt":"look"})).unwrap();
+        let relative = tmp.path().join("pics/a.png");
+        assert_eq!(
+            spec["images"],
+            json!([relative.to_string_lossy(), "/shared/b.jpg"])
         );
     }
     #[test]
