@@ -19,7 +19,8 @@ yarn build
 | `docs/` | Reference, production guide, and protocol |
 
 [AGENTS.md](AGENTS.md) describes the architecture boundaries and code conventions. They apply to everyone,
-not only to coding agents.
+not only to coding agents. [docs/EXTENDING.md](docs/EXTENDING.md) has checklists for adding options, events,
+RPC methods, and providers.
 
 ## Checks
 
