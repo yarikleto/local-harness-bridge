@@ -1,6 +1,5 @@
-use crate::{config, execution, providers, sandbox};
+use crate::{config, digest::sha256_hex, execution, providers, sandbox};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     env, fs,
@@ -117,10 +116,7 @@ async fn identity(repo: &Path) -> Result<(PathBuf, PathBuf, PathBuf), String> {
 fn root_for(label: &Path, identity: &Path) -> PathBuf {
     let data = env::var("XDG_DATA_HOME")
         .unwrap_or_else(|_| format!("{}/.local/share", env::var("HOME").unwrap_or_default()));
-    let hash = format!(
-        "{:x}",
-        Sha256::digest(identity.to_string_lossy().as_bytes())
-    );
+    let hash = sha256_hex(identity.to_string_lossy().as_bytes());
     PathBuf::from(data)
         .join("llm-bridge/worktrees")
         .join(format!(
@@ -239,7 +235,7 @@ pub async fn worktree_add(repo: &Path, opts: &Value) -> Result<Value, String> {
         }
     }
     fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-    let hash = format!("{:x}", Sha256::digest(branch.as_bytes()));
+    let hash = sha256_hex(&branch);
     let path = root.join(format!("{}-{}", sanitize(&branch), &hash[..6]));
     let path = path.to_string_lossy();
     let (code, _, err) = command(
