@@ -1,7 +1,17 @@
 {
   "name": "harness-bridge",
   "version": "0.3.0",
-  "description": "Node.js SDK for the native harness-bridge core",
+  "description": "Run Claude Code and Codex from Node.js through one typed, streaming interface",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "coding-agent",
+    "ai-agents",
+    "sandbox",
+    "docker"
+  ],
+  "homepage": "https://github.com/yarikleto/harness-bridge#readme",
+  "bugs": "https://github.com/yarikleto/harness-bridge/issues",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -24,6 +34,7 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "prepack": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test 'test/*.test.ts'",
     "test:integration": "node --test test/core.integration.ts"

@@ -6,6 +6,9 @@ rust-version = "1.85"
 description = "Language-independent native core for subscription-backed coding agents"
 license = "MIT"
 repository = "https://github.com/yarikleto/harness-bridge"
+readme = "README.md"
+keywords = ["claude", "codex", "agent", "sandbox", "cli"]
+categories = ["command-line-utilities", "development-tools"]
 
 [[bin]]
 name = "hbridge"
@@ -15,7 +18,7 @@ path = "src/main.rs"
 clap = { version = "4", features = ["derive"] }
 libc = "0.2"
 regex = "1"
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }

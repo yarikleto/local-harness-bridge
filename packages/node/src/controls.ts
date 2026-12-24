@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { HARNESSES, type CleanupIssue, type DockerSandbox, type Harness, type RunSpec } from './types.ts';
+import { HARNESSES, type DockerSandbox, type Harness, type RunSpec } from './types.ts';
 
 export interface HarnessReport {
   harness: Harness;
@@ -132,28 +132,55 @@ export function createControls(client: Requester): Controls {
       await typedError(client.request('worktree.remove', { repo, path, options }), WorktreeError);
     },
     pruneWorktrees: (repo) => typedError(client.request('worktree.prune', { repo }), WorktreeError),
-    async collectOrphanContainers() {
-      try {
-        return await client.request<string[]>('docker.gc');
-      } catch (error) {
-        // The current core includes confirmed partial outcomes in this diagnostic JSON.
-        const message = messageOf(error);
-        let removed: string[] = [];
-        let failures: ContainerRemovalFailure[] = [];
-        if (message.startsWith('Docker cleanup failed: ')) {
-          try {
-            const detail = JSON.parse(message.slice('Docker cleanup failed: '.length)) as {
-              removed: string[];
-              failures: CleanupIssue[];
-            };
-            removed = detail.removed;
-            failures = detail.failures.map((issue) => ({ status: 'failed', name: issue.name, message: issue.message }));
-          } catch {
-            /* Keep the native diagnostic when partial outcomes are unavailable. */
-          }
-        }
-        throw new DockerCleanupError(removed, [], failures, message);
-      }
-    },
+    collectOrphanContainers: () => collectOrphanContainers(client),
   };
+}
+
+async function collectOrphanContainers(client: Requester): Promise<string[]> {
+  try {
+    return await client.request<string[]>('docker.gc');
+  } catch (error) {
+    const message = messageOf(error);
+    const { removed, failures } = decodePartialCleanup(message);
+    throw new DockerCleanupError(removed, [], failures, message);
+  }
+}
+
+function decodePartialCleanup(message: string): { removed: string[]; failures: ContainerRemovalFailure[] } {
+  const prefix = 'Docker cleanup failed: ';
+  const unavailable = { removed: [], failures: [] };
+  if (!message.startsWith(prefix)) return unavailable;
+  // The current core includes confirmed partial outcomes in this diagnostic JSON.
+  let detail: unknown;
+  try {
+    detail = JSON.parse(message.slice(prefix.length));
+  } catch {
+    // Keep the original native diagnostic when partial outcomes are unavailable.
+    return unavailable;
+  }
+  if (
+    typeof detail !== 'object' ||
+    detail === null ||
+    !('removed' in detail) ||
+    !Array.isArray(detail.removed) ||
+    !detail.removed.every((name: unknown) => typeof name === 'string') ||
+    !('failures' in detail) ||
+    !Array.isArray(detail.failures)
+  )
+    return unavailable;
+  const failures: ContainerRemovalFailure[] = [];
+  const issues: unknown[] = detail.failures;
+  for (const issue of issues) {
+    if (
+      typeof issue !== 'object' ||
+      issue === null ||
+      !('name' in issue) ||
+      typeof issue.name !== 'string' ||
+      !('message' in issue) ||
+      typeof issue.message !== 'string'
+    )
+      return unavailable;
+    failures.push({ status: 'failed', name: issue.name, message: issue.message });
+  }
+  return { removed: detail.removed, failures };
 }

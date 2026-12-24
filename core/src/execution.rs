@@ -1,5 +1,5 @@
 //! Native execution ownership: cancellation, billing checks, protocol framing and cleanup.
-use crate::{providers, sandbox};
+use crate::{images, providers, sandbox};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -96,6 +96,7 @@ pub fn validate_spec(spec: &Value) -> Result<(), String> {
                     );
                 }
             }
+            "images" => images::validate_list(value)?,
             "sandbox" => validate_sandbox(value)?,
             "signal" => {
                 return Err(
@@ -205,6 +206,12 @@ pub fn normalize_spec(mut spec: Value) -> Result<Value, String> {
     }
     if spec.get("addDirs").is_some() {
         spec["addDirs"] = sandbox::strings(spec.get("addDirs"))
+            .iter()
+            .map(|s| json!(sandbox::absolute(s).to_string_lossy()))
+            .collect();
+    }
+    if spec.get("images").is_some() {
+        spec["images"] = sandbox::strings(spec.get("images"))
             .iter()
             .map(|s| json!(sandbox::absolute(s).to_string_lossy()))
             .collect();
@@ -502,6 +509,9 @@ async fn execute_inner(
             ));
         }
     }
+    if let Err(problem) = images::validate_files(&sandbox::strings(spec.get("images"))).await {
+        return fail(error("invalid_spec", problem));
+    }
     if harness == "claude" && spec["requireSubscription"] == true {
         let billing_flags =
             regex::Regex::new(r"^--(?:settings|setting-sources|bare)(?:=|$)").unwrap();
@@ -600,7 +610,7 @@ async fn execute_inner(
     let process = run_process(
         &bin,
         &args,
-        spec["prompt"].as_str().unwrap(),
+        &providers::prompt(spec),
         if docker {
             Some(tmp)
         } else {
@@ -1253,6 +1263,53 @@ async fn run_process(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn images_validated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = |name: &str| tmp.path().join(name).to_string_lossy().into_owned();
+        std::fs::write(path("ok.png"), b"png").unwrap();
+        std::fs::write(path("upper.JPEG"), b"jpeg").unwrap();
+        std::fs::write(path("photo.gif"), b"gif").unwrap();
+        std::fs::create_dir(path("folder.png")).unwrap();
+        let large = std::fs::File::create(path("large.webp")).unwrap();
+        large.set_len(crate::images::MAX_IMAGE_BYTES + 1).unwrap();
+        let cases = [
+            (vec![path("ok.png"); 11], "at most 10".to_owned()),
+            (
+                vec![path("ok.png"), path("missing.jpg")],
+                path("missing.jpg"),
+            ),
+            (vec![path("photo.gif")], path("photo.gif")),
+            (vec![path("folder.png")], path("folder.png")),
+            (vec![path("large.webp")], path("large.webp")),
+        ];
+        for (images, named) in cases {
+            // A missing provider binary keeps a validation gap from ever reaching a real harness.
+            let spec = json!({"harness":"codex","prompt":"look","sandbox":false,"requireSubscription":false,
+                "bin":"/nonexistent/hbridge-test-codex","images":images});
+            let result = execute(spec, None, CancellationToken::new()).await;
+            assert_eq!(
+                result["error"]["kind"], "invalid_spec",
+                "{images:?}: {result}"
+            );
+            let message = result["error"]["message"].as_str().unwrap();
+            assert!(message.contains(&named), "{message} should name {named}");
+        }
+        for images in [json!("ok.png"), json!([1]), json!(["a\0.png"])] {
+            let spec = json!({"harness":"codex","prompt":"look","images":images});
+            assert!(validate_spec(&spec).is_err(), "{images}");
+        }
+        let accepted = vec![path("ok.png"), path("upper.JPEG")];
+        let spec = json!({"harness":"codex","prompt":"look","images":accepted});
+        assert!(validate_spec(&spec).is_ok());
+        assert!(crate::images::validate_files(&accepted).await.is_ok());
+        let relative =
+            normalize_spec(json!({"harness":"codex","prompt":"look","images":["pics/a.png"]}))
+                .unwrap();
+        let expected = std::env::current_dir().unwrap().join("pics/a.png");
+        assert_eq!(relative["images"], json!([expected.to_string_lossy()]));
+    }
 
     #[test]
     fn env_sanitizing_keeps_subscription_token_and_explicit_extras() {
