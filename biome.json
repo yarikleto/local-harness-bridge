@@ -1,7 +1,15 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
   "files": {
-    "includes": ["packages/**", "examples/**", "scripts/**", "package.json", "biome.json", "!packages/*/dist/**"]
+    "includes": [
+      "packages/**",
+      "examples/**",
+      "scripts/**",
+      "package.json",
+      "biome.json",
+      "!packages/*/dist/**",
+      "!!.worktrees"
+    ]
   },
   "formatter": {
     "enabled": true,

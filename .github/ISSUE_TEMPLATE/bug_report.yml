@@ -1,0 +1,30 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Remove credentials and private code before posting. Report security problems privately, as described in
+        [SECURITY.md](https://github.com/yarikleto/harness-bridge/blob/main/SECURITY.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The command or RunSpec, and the final `done.result` if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, `hbridge --version`, and the output of `hbridge doctor`.
+      render: text
+    validations:
+      required: true

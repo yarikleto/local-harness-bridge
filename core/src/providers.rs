@@ -205,6 +205,42 @@ pub fn login_problem(harness: &str, code: i32, stdout: &str, stderr: &str) -> Op
     ))
 }
 
+fn image_paths(spec: &Value) -> Vec<&str> {
+    spec["images"]
+        .as_array()
+        .map(|items| items.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default()
+}
+
+/// Parent directories of the attached images, each once, in first-seen order.
+fn image_directories(spec: &Value) -> Vec<String> {
+    let mut directories: Vec<String> = Vec::new();
+    for path in image_paths(spec) {
+        let Some(parent) = Path::new(path).parent() else {
+            continue;
+        };
+        let parent = parent.to_string_lossy().into_owned();
+        if !directories.contains(&parent) {
+            directories.push(parent);
+        }
+    }
+    directories
+}
+
+/// The prompt text written to the provider's stdin. Claude has no image flag, so attached
+/// images are named in the prompt for its Read tool; Codex receives them as `-i` arguments.
+pub fn prompt(spec: &Value) -> String {
+    let prompt = text(&spec["prompt"]).unwrap_or_default();
+    let images = image_paths(spec);
+    if spec["harness"] != "claude" || images.is_empty() {
+        return prompt.to_owned();
+    }
+    format!(
+        "{prompt}\n\nAttached images (open each with your Read tool): {}",
+        images.join(", ")
+    )
+}
+
 /// Builds argv and provider-specific environment additions. Prompts always use stdin.
 pub fn invocation(
     spec: &Value,
@@ -304,6 +340,10 @@ pub fn invocation(
                 args.push(format!("--add-dir={dir}"));
             }
         }
+        // Read-only Claude reads only allowed directories; the prompt names the files themselves.
+        for dir in image_directories(spec) {
+            args.push(format!("--add-dir={dir}"));
+        }
         if spec["ephemeral"] == true {
             args.push("--no-session-persistence".to_owned());
         }
@@ -311,16 +351,21 @@ pub fn invocation(
             args.push(format!("--json-schema={schema}"));
         }
     } else if harness == "codex" {
-        args = [
-            "exec",
-            "--json",
-            "--skip-git-repo-check",
-            "--color",
-            "never",
-        ]
-        .iter()
-        .map(|value| (*value).to_owned())
-        .collect();
+        let resume = text(&spec["resume"]).filter(|value| !value.is_empty());
+        let image_args: Vec<String> = image_paths(spec)
+            .into_iter()
+            .flat_map(|path| ["-i".to_owned(), path.to_owned()])
+            .collect();
+        args = vec!["exec".to_owned()];
+        // `exec -i` accepts several values, so the following `--json` closes the list before `-`.
+        if resume.is_none() {
+            args.extend(image_args.iter().cloned());
+        }
+        args.extend(
+            ["--json", "--skip-git-repo-check", "--color", "never"]
+                .iter()
+                .map(|value| (*value).to_owned()),
+        );
         args.extend(extras);
         let permission_args = if sandbox {
             vec!["--dangerously-bypass-approvals-and-sandbox"]
@@ -387,8 +432,10 @@ pub fn invocation(
                 path.to_string_lossy().into_owned(),
             ]);
         }
-        if let Some(resume) = text(&spec["resume"]).filter(|value| !value.is_empty()) {
+        if let Some(resume) = resume {
             args.extend(["resume".to_owned(), resume.to_owned()]);
+            // The resume subcommand takes its own single-value `-i` for the prompt sent after resuming.
+            args.extend(image_args);
         }
         args.push("-".to_owned());
     } else {
@@ -1114,6 +1161,78 @@ mod tests {
             invocation(&json!({"harness":"codex","permission":"read-only"}), &tmp).unwrap();
         assert!(args.contains(&"--dangerously-bypass-approvals-and-sandbox".to_owned()));
         std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn codex_args_include_images() {
+        let tmp = tempfile::tempdir().unwrap();
+        let images = ["/photos/b.png", "/photos/a.jpg", "/other/c.webp"];
+        let (args, _) = invocation(
+            &json!({"harness":"codex","sandbox":false,"permission":"read-only","images":images}),
+            tmp.path(),
+        )
+        .unwrap();
+        let attached: Vec<&str> = args
+            .windows(2)
+            .filter(|pair| pair[0] == "-i")
+            .map(|pair| pair[1].as_str())
+            .collect();
+        assert_eq!(attached, images);
+        // `exec -i` takes several values: a flag must close it so the stdin marker stays the prompt.
+        let last = args.iter().rposition(|arg| arg == "/other/c.webp").unwrap();
+        assert!(args[last + 1].starts_with("--"));
+        assert_eq!(args.last().unwrap(), "-");
+        let (args, _) = invocation(
+            &json!({"harness":"codex","sandbox":false,"resume":"session","images":["/photos/a.png"]}),
+            tmp.path(),
+        )
+        .unwrap();
+        assert_eq!(
+            &args[args.len() - 5..],
+            &["resume", "session", "-i", "/photos/a.png", "-"]
+        );
+        assert_eq!(args.iter().filter(|arg| *arg == "-i").count(), 1);
+    }
+
+    #[test]
+    fn codex_output_schema_keeps_key_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        let schema = r#"{"type":"object","required":["zeta","mike","alpha"],"properties":{"zeta":{"type":"string"},"mike":{"type":"string"},"alpha":{"type":"string"}}}"#;
+        let spec: Value = serde_json::from_str(&format!(
+            r#"{{"harness":"codex","sandbox":false,"schema":{schema}}}"#
+        ))
+        .unwrap();
+        invocation(&spec, tmp.path()).unwrap();
+        let written = std::fs::read_to_string(tmp.path().join("output-schema.json")).unwrap();
+        assert_eq!(written, schema);
+    }
+
+    #[test]
+    fn claude_prompt_lists_images_and_adds_dirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let spec = json!({
+            "harness":"claude","prompt":"Describe them","sandbox":false,"addDirs":["/work"],
+            "images":["/photos/a.png","/other/b.webp","/photos/c.jpg"]
+        });
+        let (args, _) = invocation(&spec, tmp.path()).unwrap();
+        let dirs: Vec<&str> = args
+            .iter()
+            .filter_map(|arg| arg.strip_prefix("--add-dir="))
+            .collect();
+        assert_eq!(dirs, ["/work", "/photos", "/other"]);
+        assert!(!args.iter().any(|arg| arg == "-i" || arg.contains("a.png")));
+        assert_eq!(
+            prompt(&spec),
+            "Describe them\n\nAttached images (open each with your Read tool): /photos/a.png, /other/b.webp, /photos/c.jpg"
+        );
+        assert_eq!(
+            prompt(&json!({"harness":"claude","prompt":"Describe them"})),
+            "Describe them"
+        );
+        assert_eq!(
+            prompt(&json!({"harness":"codex","prompt":"Describe it","images":["/photos/a.png"]})),
+            "Describe it"
+        );
     }
 
     #[test]
