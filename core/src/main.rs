@@ -52,12 +52,16 @@ enum Commands {
 }
 #[derive(Args, Default)]
 struct Sandbox {
+    /// Run on this machine without Docker isolation.
     #[arg(long,conflicts_with_all=["docker","home","image"])]
     local: bool,
+    /// Run in Docker (the default); overrides a local profile.
     #[arg(long)]
     docker: bool,
+    /// Named Docker home that stores logins and sessions.
     #[arg(long)]
     home: Option<String>,
+    /// Docker image that contains the provider CLIs.
     #[arg(long)]
     image: Option<String>,
 }
@@ -79,38 +83,55 @@ impl Sandbox {
 }
 #[derive(Args)]
 struct Run {
+    /// Provider to run: claude or codex.
     #[arg(short = 'a', long)]
     harness: Option<String>,
+    /// Named configuration profile.
     #[arg(short = 'P', long)]
     profile: Option<String>,
+    /// Provider model ID or alias.
     #[arg(short = 'm', long)]
     model: Option<String>,
+    /// Reasoning effort: minimal, low, medium, high, xhigh, or max.
     #[arg(short = 'e', long)]
     effort: Option<String>,
+    /// Access level: read-only (default), edit, or full.
     #[arg(short = 'p', long)]
     permission: Option<String>,
+    /// Workspace directory.
     #[arg(short = 'C', long)]
     cwd: Option<String>,
+    /// Extra directory the agent may access (repeatable).
     #[arg(long)]
     add_dir: Vec<String>,
+    /// Instructions appended to the provider system prompt.
     #[arg(short = 's', long)]
     system: Option<String>,
+    /// Session UUID from an earlier run.
     #[arg(short = 'r', long)]
     resume: Option<String>,
+    /// JSON Schema for the answer: a filename or an inline object.
     #[arg(long)]
     schema: Option<String>,
+    /// Do not persist the session; conflicts with --resume.
     #[arg(long)]
     ephemeral: bool,
+    /// Stop deadline such as 90s, 10m, or 1h.
     #[arg(short = 't', long)]
     timeout: Option<String>,
+    /// Extra provider environment variable as KEY=VALUE (repeatable).
     #[arg(long)]
     env: Vec<String>,
+    /// Permit API-key billing; subscriptions are required by default.
     #[arg(long)]
     allow_api_keys: bool,
+    /// Output: every event, the final result, or only the answer text.
     #[arg(short='f',long,default_value="jsonl",value_parser=["jsonl","json","text"])]
     format: String,
+    /// Include original provider records in JSONL events.
     #[arg(long)]
     raw: bool,
+    /// Configuration file layered over the user configuration.
     #[arg(long)]
     config: Option<String>,
     /// Read the complete RunSpec JSON from a file, or '-' for stdin.
@@ -118,17 +139,21 @@ struct Run {
     spec: Option<String>,
     #[command(flatten)]
     sandbox: Sandbox,
+    /// Task for the agent; read from stdin when omitted.
     #[arg(num_args=0..)]
     prompt: Vec<String>,
+    /// Trusted arguments passed directly to the provider CLI.
     #[arg(last = true)]
     harness_args: Vec<String>,
 }
 #[derive(Subcommand)]
 enum Docker {
+    /// Build the agent image from the embedded Dockerfile.
     Build {
         #[arg(long, default_value = "llmb-agent")]
         image: String,
     },
+    /// Sign in to a provider inside a named Docker home.
     Login {
         harness: String,
         #[arg(long, default_value = "default")]
@@ -136,10 +161,12 @@ enum Docker {
         #[arg(long, default_value = "llmb-agent")]
         image: String,
     },
+    /// Remove containers left behind by interrupted runs.
     Gc,
 }
 #[derive(Subcommand)]
 enum Worktree {
+    /// Create a managed worktree.
     Add {
         repo: String,
         #[arg(long)]
@@ -149,9 +176,9 @@ enum Worktree {
         #[arg(long)]
         name: Option<String>,
     },
-    Ls {
-        repo: String,
-    },
+    /// List managed worktrees.
+    Ls { repo: String },
+    /// Remove a managed worktree; refuses to discard work unless forced.
     Rm {
         repo: String,
         path: String,
@@ -160,9 +187,8 @@ enum Worktree {
         #[arg(long)]
         force: bool,
     },
-    Prune {
-        repo: String,
-    },
+    /// Remove stale managed worktree directories.
+    Prune { repo: String },
 }
 
 #[tokio::main]

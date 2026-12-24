@@ -1,0 +1,60 @@
+name: Release
+
+# Pushing a tag such as v0.3.0 prepares a draft GitHub release with native binaries.
+# A maintainer reviews and publishes the draft; see CONTRIBUTING.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: node scripts/check-version.mjs "$TAG"
+      - run: gh release view "$TAG" || gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+
+  binaries:
+    needs: draft
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          # musl builds are static, so they do not depend on the target machine's glibc.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup target add "$TARGET"
+      - run: cargo build --release --manifest-path core/Cargo.toml --locked --target "$TARGET"
+      - name: Package and attach to the draft release
+        run: |
+          name="hbridge-$TAG-$TARGET"
+          mkdir "$name"
+          cp "core/target/$TARGET/release/hbridge" LICENSE README.md "$name/"
+          tar -czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          gh release upload "$TAG" "$name.tar.gz" "$name.tar.gz.sha256" --clobber
