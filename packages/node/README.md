@@ -29,7 +29,9 @@ Omitting `sandbox` uses the core's Docker default. Set `sandbox: false` for expl
 import { runToCompletion, createPool } from 'harness-bridge';
 
 const result = await runToCompletion({
-  harness: 'codex', prompt: 'Describe the public API', permission: 'read-only',
+  harness: 'codex',
+  prompt: 'Describe the public API',
+  permission: 'read-only',
 });
 
 const pool = createPool({ concurrency: 2, perHarness: { claude: 1 } });
