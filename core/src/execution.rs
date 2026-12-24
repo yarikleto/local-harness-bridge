@@ -1,7 +1,6 @@
 //! Native execution ownership: cancellation, billing checks, protocol framing and cleanup.
-use crate::{images, providers, sandbox};
+use crate::{digest::sha256_hex, images, providers, sandbox};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
@@ -732,18 +731,15 @@ async fn verify_login(
             ));
         }
     }
-    let key = format!(
-        "{:x}",
-        Sha256::digest(
-            json!([
-                harness,
-                bin,
-                spec["sandbox"],
-                forward,
-                env.iter().collect::<BTreeMap<_, _>>()
-            ])
-            .to_string()
-        )
+    let key = sha256_hex(
+        json!([
+            harness,
+            bin,
+            spec["sandbox"],
+            forward,
+            env.iter().collect::<BTreeMap<_, _>>()
+        ])
+        .to_string(),
     );
     let cache = LOGIN_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     {
