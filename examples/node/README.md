@@ -10,7 +10,7 @@ yarn build
 export HBRIDGE_BIN="$PWD/core/target/debug/hbridge"
 ```
 
-The examples use Docker with read-only workspace access. Build the core's agent image and authenticate the Claude provider using the core CLI before running them. See the root README for setup. The native core is responsible for the provider, permissions, and cleanup.
+The examples use Docker with read-only workspace access. Build the core's agent image with `hbridge docker build` first, and sign in with `hbridge docker login claude` in the workspace that the agent will read: each project has its own login. The commands below use this repository. If you point the server at temporary workspaces, set `sandbox.home` in its RunSpec. See the root README for setup. The native core is responsible for the provider, permissions, and cleanup.
 
 Run the command-line example:
 

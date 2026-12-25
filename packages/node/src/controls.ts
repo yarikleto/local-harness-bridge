@@ -5,6 +5,8 @@ import { HARNESSES, type DockerSandbox, type Harness, type RunSpec } from './typ
 export interface HarnessReport {
   harness: Harness;
   bin: string;
+  /** Docker home that was checked; absent for host providers. */
+  home?: string;
   installed: boolean;
   version?: string;
   loggedIn?: boolean;
@@ -28,7 +30,8 @@ export interface LoadConfigOptions {
 export interface WorktreeInfo {
   path: string;
   branch?: string;
-  head: string;
+  /** Commit that is checked out; absent for a bare repository. */
+  head?: string;
   managed: boolean;
 }
 export interface CreateWorktreeOptions {
@@ -83,8 +86,9 @@ export function configPaths(cwd: string, env: NodeJS.ProcessEnv, explicit?: stri
 }
 
 export interface Controls {
-  doctor(harnesses?: readonly Harness[], sandbox?: DockerSandbox | false): Promise<HarnessReport[]>;
-  doctorDocker(sandbox: DockerSandbox, harnesses?: readonly Harness[]): Promise<HarnessReport[]>;
+  /** Checks the Docker home of runs with this `cwd`, which defaults to `process.cwd()` as in `RunSpec`. */
+  doctor(harnesses?: readonly Harness[], sandbox?: DockerSandbox | false, cwd?: string): Promise<HarnessReport[]>;
+  doctorDocker(sandbox: DockerSandbox, harnesses?: readonly Harness[], cwd?: string): Promise<HarnessReport[]>;
   loadConfig(paths: string[], options?: LoadConfigOptions): Promise<{ config: BridgeConfig; sources: string[] }>;
   loadSchema(source: string): Promise<Record<string, unknown>>;
   resolveSpec(
@@ -110,8 +114,10 @@ function typedError<T>(operation: Promise<T>, ErrorType: typeof ConfigError | ty
 
 export function createControls(client: Requester): Controls {
   return {
-    doctor: (harnesses = HARNESSES, sandbox = { kind: 'docker' }) => client.request('doctor', { harnesses, sandbox }),
-    doctorDocker: (sandbox, harnesses = HARNESSES) => client.request('doctor', { harnesses, sandbox }),
+    doctor: (harnesses = HARNESSES, sandbox = { kind: 'docker' }, cwd = process.cwd()) =>
+      client.request('doctor', { harnesses, sandbox, cwd }),
+    doctorDocker: (sandbox, harnesses = HARNESSES, cwd = process.cwd()) =>
+      client.request('doctor', { harnesses, sandbox, cwd }),
     loadConfig: (paths, { required = [] } = {}) =>
       typedError(client.request('config.load', { paths, required }), ConfigError),
     loadSchema: (source) => typedError(client.request('config.schema', { source }), ConfigError),

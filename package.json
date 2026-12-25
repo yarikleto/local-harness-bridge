@@ -16,13 +16,14 @@
     "test": "yarn test:core && yarn test:node",
     "test:core": "cargo test --manifest-path core/Cargo.toml",
     "test:node": "yarn workspace harness-bridge test && yarn workspace harness-bridge test:integration && yarn workspace @harness-bridge/node-examples test",
+    "generate:protocol": "node scripts/generate-protocol.mjs",
     "test:package": "yarn build:node && node scripts/check-package.mjs",
     "typecheck": "yarn workspace harness-bridge typecheck",
     "lint": "biome lint . && cargo clippy --manifest-path core/Cargo.toml --all-targets -- -D warnings",
     "format:check": "biome format . && cargo fmt --manifest-path core/Cargo.toml --check",
     "format": "biome format --write . && cargo fmt --manifest-path core/Cargo.toml",
     "verify": "yarn lint && yarn format:check && yarn typecheck && yarn build && yarn test && yarn test:package",
-    "test:docker": "cargo test --manifest-path core/Cargo.toml --test native -- --ignored"
+    "test:docker": "cargo test --manifest-path core/Cargo.toml --test docker -- --ignored"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

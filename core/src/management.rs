@@ -1,7 +1,15 @@
-use crate::{config, digest::sha256_hex, execution, providers, sandbox};
+use crate::environment::{ContainerEnv, build_child_env};
+use crate::problem::ErrorKind;
+#[cfg(unix)]
+use crate::processes::signal_group;
+use crate::providers::{LoginStatus, Provider, RequiredOptions};
+use crate::run_spec::{ApiKeys, Container, Harness, Placement, RunSpec};
+use crate::sandbox::ContainerCommand;
+use crate::subscription::{StatusQuery, SubscriptionLogin, Verdict};
+use crate::{config, digest::sha256_hex, git_protection, homes, sandbox};
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     env, fs,
     path::{Path, PathBuf},
     process::Stdio,
@@ -20,7 +28,7 @@ pub async fn command(
     if let Some(cwd) = cwd {
         cmd.current_dir(cwd);
     }
-    let clean = execution::build_child_env(env::vars().collect(), &json!({"allowApiKeys":true}));
+    let clean = build_child_env(env::vars().collect(), &BTreeMap::new(), ApiKeys::Allowed);
     cmd.env_clear()
         .envs(envs.unwrap_or(&clean))
         .env("LC_ALL", "C");
@@ -52,9 +60,7 @@ pub async fn command(
     let status = tokio::time::timeout(Duration::from_secs(30), child.wait()).await;
     #[cfg(unix)]
     if let Some(pid) = pid {
-        unsafe {
-            libc::kill(-(pid as i32), libc::SIGKILL);
-        }
+        signal_group(pid, libc::SIGKILL);
     }
     let code = match status {
         Ok(Ok(status)) => status.code().unwrap_or(1),
@@ -113,17 +119,19 @@ async fn identity(repo: &Path) -> Result<(PathBuf, PathBuf, PathBuf), String> {
     let root = root_for(common.parent().unwrap_or(&top), &common);
     Ok((top, common, root))
 }
-fn root_for(label: &Path, identity: &Path) -> PathBuf {
+/// Where hbridge keeps files that outlive a run.
+pub(crate) fn data_directory() -> PathBuf {
     let data = env::var("XDG_DATA_HOME")
         .unwrap_or_else(|_| format!("{}/.local/share", env::var("HOME").unwrap_or_default()));
+    PathBuf::from(data).join("llm-bridge")
+}
+fn root_for(label: &Path, identity: &Path) -> PathBuf {
     let hash = sha256_hex(identity.to_string_lossy().as_bytes());
-    PathBuf::from(data)
-        .join("llm-bridge/worktrees")
-        .join(format!(
-            "{}-{}",
-            sanitize(&label.file_name().unwrap_or_default().to_string_lossy()),
-            &hash[..8]
-        ))
+    data_directory().join("worktrees").join(format!(
+        "{}-{}",
+        sanitize(&label.file_name().unwrap_or_default().to_string_lossy()),
+        &hash[..8]
+    ))
 }
 fn sanitize(text: &str) -> String {
     let pattern = regex::Regex::new("[^a-z0-9._-]+").unwrap();
@@ -294,10 +302,18 @@ pub async fn worktree_remove(repo: &Path, path: &Path, opts: &Value) -> Result<V
         .find(|t| canonical(Path::new(t["path"].as_str().unwrap())) == target)
         .ok_or("not a worktree of this repository")?;
     if tree["managed"] != true {
-        return Err("worktree was not created by llmb; refusing to remove it".into());
+        return Err("worktree was not created by hbridge; refusing to remove it".into());
     }
     let force = opts["force"] == true;
     let branch = tree["branch"].as_str();
+    // Git itself refuses these without force, but only after `status` has run inside each one, where
+    // configuration written by an agent could execute commands.
+    if !force && !git_protection::submodule_paths(&target).await?.is_empty() {
+        return Err(
+            "worktree contains submodules or nested repositories; pass force to discard them"
+                .into(),
+        );
+    }
     if !force
         && !git(&target, &["status", "--porcelain"])
             .await?
@@ -384,6 +400,7 @@ pub async fn docker_gc() -> Result<Value, String> {
     for line in output.lines() {
         if let Some((name, pid)) = line.split_once('\t') {
             let pid = pid.parse::<i32>().unwrap_or(0);
+            // SAFETY: `kill` accesses no memory, and signal 0 only asks whether the one process with this ID exists.
             let alive = pid > 0
                 && (unsafe { libc::kill(pid, 0) } == 0
                     || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM));
@@ -409,117 +426,91 @@ pub async fn doctor(params: &Value) -> Result<Value, String> {
     let harnesses = params["harnesses"]
         .as_array()
         .cloned()
-        .unwrap_or_else(|| vec![json!("claude"), json!("codex")]);
+        .unwrap_or_else(|| Harness::NAMES.iter().map(|name| json!(name)).collect());
     let sandbox = params
         .get("sandbox")
         .cloned()
         .unwrap_or_else(|| json!({"kind":"docker"}));
     let mut reports = vec![];
     for harness in harnesses {
-        let harness = harness.as_str().ok_or("invalid harness")?;
-        if !["claude", "codex"].contains(&harness) {
-            return Err("invalid harness".into());
+        let harness = harness.as_str().and_then(Harness::parse);
+        let provider = harness.ok_or("invalid harness")?.provider();
+        let mut spec = json!({"harness":provider.name,"prompt":"diagnostic","sandbox":sandbox});
+        if let Some(cwd) = params.get("cwd") {
+            spec["cwd"] = cwd.clone();
         }
-        let spec = json!({"harness":harness,"prompt":"diagnostic","sandbox":sandbox});
-        execution::validate_spec(&spec)?;
-        let bin = env::var(format!("LLMB_{}_BIN", harness.to_uppercase()))
-            .unwrap_or_else(|_| harness.into());
-        let child_env = execution::build_child_env(env::vars().collect(), &json!({}));
-        let mut report = json!({"harness":harness,"bin":if sandbox==false{bin.clone()}else{format!("docker:{}",sandbox["image"].as_str().unwrap_or("llmb-agent"))},"installed":false,"missingFlags":[],"problems":[]});
+        let RunSpec { task, sandbox, .. } = RunSpec::decode(&spec)?;
+        let placement = homes::place(sandbox, task.workspaces.cwd.as_deref()).await?;
+        let bin = env::var(provider.bin_variable).unwrap_or_else(|_| provider.executable.into());
+        let child_env = build_child_env(env::vars().collect(), &BTreeMap::new(), ApiKeys::Removed);
+        let location = match &placement {
+            Placement::Host => bin.clone(),
+            Placement::Docker(container) => format!("docker:{}", container.options.image),
+        };
+        let mut report = json!({"harness":provider.name,"bin":location,"installed":false,"missingFlags":[],"problems":[]});
+        if let Some(home) = placement.home() {
+            report["home"] = json!(home.name());
+        }
+        let probe = |args: Vec<String>| probe(provider, &placement, &bin, args, &child_env);
         let mut problems = vec![];
-        let version = probe(&spec, &bin, &["--version".into()], &child_env).await;
-        match version {
+        let mut installed = false;
+        match probe(vec!["--version".into()]).await {
             Ok((0, out, _)) => {
+                installed = true;
                 report["installed"] = json!(true);
                 report["version"] = json!(out.trim().lines().next().unwrap_or(""));
             }
             Ok((_, _, err)) => problems.push(format!("version probe failed: {}", err.trim())),
             Err(e) => problems.push(e),
         }
-        if report["installed"] == true {
-            match probe(&spec, &bin, &providers::status_args(harness), &child_env).await {
-                Ok((code, out, err)) => {
-                    let problem = providers::login_problem(harness, code, &out, &err);
+        if installed {
+            match missing_network_tools(provider, &placement).await {
+                Ok(false) => {}
+                Ok(true) => problems.push(
+                    "the image lacks nft, so runs with the default network fail; rebuild it with `hbridge docker build`".into(),
+                ),
+                Err(e) => problems.push(e),
+            }
+            let login = LoginProbe {
+                provider,
+                placement: &placement,
+                bin: &bin,
+                host_env: &child_env,
+                container_env: ContainerEnv::new(&task, &env::vars().collect()),
+            };
+            match login.verdict().await {
+                Ok(Verdict { status, problem }) => {
                     report["loggedIn"] = json!(
-                        code == 0
+                        status.code == 0
                             && (problem.is_none()
-                                || problem.as_ref().is_some_and(|p| p["kind"] == "billing"))
+                                || problem
+                                    .as_ref()
+                                    .is_some_and(|p| p.kind == ErrorKind::Billing))
                     );
-                    report["authDetail"] = json!(out.trim());
+                    report["authDetail"] = json!(status.stdout.trim());
                     if let Some(problem) = problem {
-                        problems.push(
-                            problem["message"]
-                                .as_str()
-                                .unwrap_or("login check failed")
-                                .to_owned(),
-                        );
+                        problems.push(problem.message);
                     }
                 }
                 Err(e) => problems.push(e),
             }
-            let checks: Vec<(Vec<String>, Vec<&str>)> = if harness == "codex" {
-                vec![
-                    (
-                        vec!["exec".into(), "--help".into()],
-                        vec![
-                            "--json",
-                            "--skip-git-repo-check",
-                            "--sandbox",
-                            "--model",
-                            "--cd",
-                            "--add-dir",
-                            "--ephemeral",
-                            "--output-schema",
-                            "--config",
-                            "--dangerously-bypass-approvals-and-sandbox",
-                        ],
-                    ),
-                    (
-                        vec!["exec".into(), "resume".into(), "--help".into()],
-                        vec!["--json"],
-                    ),
-                ]
-            } else {
-                vec![(
-                    vec!["--help".into()],
-                    vec![
-                        "--print",
-                        "--output-format",
-                        "--input-format",
-                        "--verbose",
-                        "--permission-mode",
-                        "--permission-prompts",
-                        "--tools",
-                        "--disallowedTools",
-                        "--strict-mcp-config",
-                        "--setting-sources",
-                        "--model",
-                        "--effort",
-                        "--add-dir",
-                        "--append-system-prompt",
-                        "--resume",
-                        "--no-session-persistence",
-                        "--json-schema",
-                    ],
-                )]
-            };
             let mut missing = vec![];
             let mut unverified = vec![];
-            for (args, flags) in checks {
-                match probe(&spec, &bin, &args, &child_env).await {
+            for RequiredOptions { help_args, options } in provider.required_options {
+                match probe(owned(help_args)).await {
                     Ok((0, out, err)) => {
                         let text = out + &err;
-                        for flag in flags {
+                        for flag in *options {
                             if !regex::Regex::new(&format!(r"{}(?:[^\w-]|$)", regex::escape(flag)))
                                 .unwrap()
                                 .is_match(&text)
                             {
-                                missing.push(format!("{}: {flag}", args.join(" ")));
+                                missing.push(format!("{}: {flag}", help_args.join(" ")));
                             }
                         }
                     }
                     other => {
-                        unverified.push(args.join(" "));
+                        unverified.push(help_args.join(" "));
                         problems.push(format!("capabilities unverified: {other:?}"));
                     }
                 }
@@ -538,22 +529,99 @@ pub async fn doctor(params: &Value) -> Result<Value, String> {
     Ok(json!(reports))
 }
 
+fn owned(args: &[&str]) -> Vec<String> {
+    args.iter().map(|arg| (*arg).to_owned()).collect()
+}
+
 async fn probe(
-    spec: &Value,
+    provider: &Provider,
+    placement: &Placement,
     bin: &str,
-    args: &[String],
+    args: Vec<String>,
     env: &HashMap<String, String>,
 ) -> Result<(i32, String, String), String> {
-    if spec["sandbox"] == false {
-        return command(bin, args, None, Some(env)).await;
+    match placement {
+        Placement::Host => command(bin, &args, None, Some(env)).await,
+        Placement::Docker(container) => {
+            let env = ContainerEnv::default();
+            probe_container(provider, container, provider.executable, &args, &env).await
+        }
     }
-    let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
-    let plan = sandbox::plan_launch(spec, tmp.path(), args, &[], true, true).await?;
-    let created = command("docker", &plan.create_args, None, Some(env)).await;
-    let result = match created {
-        Ok((0, _, _)) => command("docker", &plan.start_args, None, Some(env)).await,
-        Ok((_, _, err)) => Err(err),
-        Err(e) => Err(e),
+}
+
+/// Asks for the login in the environment of a run without `env`. No other probe gets the setup token.
+struct LoginProbe<'a> {
+    provider: &'static Provider,
+    placement: &'a Placement,
+    bin: &'a str,
+    host_env: &'a HashMap<String, String>,
+    container_env: ContainerEnv,
+}
+
+impl LoginProbe<'_> {
+    async fn verdict(&self) -> Result<Verdict, String> {
+        SubscriptionLogin::required(self.provider, self.host_env)
+            .map_err(|problem| problem.message)?
+            .verify(self.placement, self)
+            .await
+    }
+}
+
+impl StatusQuery for LoginProbe<'_> {
+    type Error = String;
+
+    async fn ask(&self, unset: &[&str]) -> Result<LoginStatus, String> {
+        let status_args = owned(self.provider.login.status_args);
+        let (code, stdout, stderr) = match self.placement {
+            Placement::Host => {
+                let mut env = self.host_env.clone();
+                env.retain(|name, _| !unset.contains(&name.as_str()));
+                command(self.bin, &status_args, None, Some(&env)).await?
+            }
+            Placement::Docker(container) => {
+                let unset = unset.iter().flat_map(|name| ["-u", name]);
+                let mut args: Vec<String> = unset.map(str::to_owned).collect();
+                args.push(self.provider.executable.into());
+                args.extend(status_args);
+                let env = &self.container_env;
+                probe_container(self.provider, container, "env", &args, env).await?
+            }
+        };
+        Ok(LoginStatus {
+            code,
+            stdout,
+            stderr,
+        })
+    }
+}
+
+/// Runs need `nft` in the image for the default network restrictions; images built before it was added lack it.
+async fn missing_network_tools(provider: &Provider, placement: &Placement) -> Result<bool, String> {
+    let Placement::Docker(container) = placement else {
+        return Ok(false);
+    };
+    if !container.options.network.is_restricted() {
+        return Ok(false);
+    }
+    let script = "PATH=/usr/sbin:/sbin:$PATH; command -v nft";
+    let args = ["-c", script].map(str::to_owned);
+    let (code, _, _) =
+        probe_container(provider, container, "sh", &args, &ContainerEnv::default()).await?;
+    Ok(code != 0)
+}
+
+async fn probe_container(
+    provider: &Provider,
+    container: &Container,
+    program: &str,
+    args: &[String],
+    env: &ContainerEnv,
+) -> Result<(i32, String, String), String> {
+    let probe = ContainerCommand::Probe { program, args };
+    let plan = sandbox::plan_launch(provider, container, probe, env).await?;
+    let result = match plan.create().await {
+        Ok(()) => command("docker", &plan.start_args, None, None).await,
+        Err(problem) => Err(problem),
     };
     if let Some(issue) = sandbox::remove_container(&plan.name).await {
         return Err(format!("diagnostic container cleanup failed: {issue}"));

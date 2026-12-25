@@ -1,3 +1,5 @@
+use crate::problem::{ErrorKind, Problem};
+use crate::stop_signals::cancel_on_signal;
 use crate::{execution, management};
 use serde_json::{Value, json};
 use std::{collections::HashMap, io};
@@ -8,6 +10,9 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 pub const VERSION: u64 = 1;
+/// JSON Schema of the requests and responses. `core/protocol` links to the document in `docs/protocol`, which keeps
+/// this package complete without the rest of the repository.
+pub const SCHEMA: &str = include_str!("../protocol/v1.schema.json");
 pub const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
 
 pub async fn record<R: AsyncBufRead + Unpin>(
@@ -60,8 +65,19 @@ fn enqueue_response(
     });
 }
 
+/// Answers a request that violates the protocol. Its kind belongs to envelopes and never appears in a result.
+fn refusal(id: Value, message: impl Into<String>) -> Value {
+    json!({"version":VERSION,"id":id,"error":{"kind":"protocol","message":message.into()}})
+}
+
+/// Answers a valid request that could not be fulfilled.
+fn failure(id: Value, problem: Problem) -> Value {
+    json!({"version":VERSION,"id":id,"error":Value::from(problem)})
+}
+
 pub async fn serve() -> Result<(), String> {
     let stop = CancellationToken::new();
+    let _signals = cancel_on_signal(&stop)?;
     let writer_stop = stop.clone();
     let (output_tx, mut output_rx) = mpsc::channel::<Value>(4);
     let writer = tokio::spawn(async move {
@@ -79,20 +95,6 @@ pub async fn serve() -> Result<(), String> {
             }
         }
         Ok::<(), String>(())
-    });
-    let signal_stop = stop.clone();
-    let signal = tokio::spawn(async move {
-        #[cfg(unix)]
-        {
-            let mut term =
-                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).unwrap();
-            tokio::select! {_ = tokio::signal::ctrl_c()=>{},_ = term.recv()=>{}};
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = tokio::signal::ctrl_c().await;
-        }
-        signal_stop.cancel();
     });
     let mut input = BufReader::new(tokio::io::stdin());
     let mut runs = HashMap::<String, CancellationToken>::new();
@@ -112,7 +114,7 @@ pub async fn serve() -> Result<(), String> {
                     &mut tasks,
                     &output_tx,
                     &stop,
-                    json!({"version":VERSION,"id":null,"error":{"kind":"protocol","message":e.to_string()}}),
+                    refusal(Value::Null, e.to_string()),
                 );
                 break;
             }
@@ -127,7 +129,7 @@ pub async fn serve() -> Result<(), String> {
                     &mut tasks,
                     &output_tx,
                     &stop,
-                    json!({"version":VERSION,"id":null,"error":{"kind":"protocol","message":format!("invalid JSON: {e}")}}),
+                    refusal(Value::Null, format!("invalid JSON: {e}")),
                 );
                 continue;
             }
@@ -140,7 +142,7 @@ pub async fn serve() -> Result<(), String> {
                 &mut tasks,
                 &output_tx,
                 &stop,
-                json!({"version":VERSION,"id":id,"error":{"kind":"protocol","message":"expected version 1 and a string/integer id"}}),
+                refusal(id, "expected version 1 and a string/integer id"),
             );
             continue;
         }
@@ -154,7 +156,10 @@ pub async fn serve() -> Result<(), String> {
                 &mut tasks,
                 &output_tx,
                 &stop,
-                json!({"version":VERSION,"id":id,"error":{"kind":"protocol","message":"method must be nonempty, params an object, and stream a boolean"}}),
+                refusal(
+                    id,
+                    "method must be nonempty, params an object, and stream a boolean",
+                ),
             );
             continue;
         }
@@ -179,7 +184,7 @@ pub async fn serve() -> Result<(), String> {
                     &mut tasks,
                     &output_tx,
                     &stop,
-                    json!({"version":VERSION,"id":id,"error":{"kind":"protocol","message":"duplicate run id"}}),
+                    refusal(id, "duplicate run id"),
                 );
                 continue;
             }
@@ -188,7 +193,7 @@ pub async fn serve() -> Result<(), String> {
                     &mut tasks,
                     &output_tx,
                     &stop,
-                    json!({"version":VERSION,"id":id,"error":{"kind":"protocol","message":"maximum runs per connection exceeded"}}),
+                    refusal(id, "maximum runs per connection exceeded"),
                 );
                 continue;
             }
@@ -201,19 +206,24 @@ pub async fn serve() -> Result<(), String> {
                     let (event_tx,mut event_rx)=mpsc::channel(4);let runner=tokio::spawn(execution::execute(params["spec"].clone(),Some(event_tx),cancel));
                     loop {let event=tokio::select!{_ = transport_stop.cancelled()=>break,event=event_rx.recv()=>event};let Some(event)=event else{break;};tokio::select!{_ = transport_stop.cancelled()=>break,result=tx.send(json!({"version":VERSION,"id":id,"event":event}))=>{if result.is_err(){break;}}}}
                     drop(event_rx);
-                    if let Err(error)=runner.await{tokio::select!{_ = transport_stop.cancelled()=>{},_ = tx.send(json!({"version":VERSION,"id":id,"error":{"kind":"agent","message":format!("run task failed: {error}")}}))=>{}}}
+                    if let Err(error)=runner.await{tokio::select!{_ = transport_stop.cancelled()=>{},_ = tx.send(failure(id, Problem::new(ErrorKind::Agent, format!("run task failed: {error}"))))=>{}}}
                 } else {let result=execution::execute(params["spec"].clone(),None,cancel).await;tokio::select!{_ = transport_stop.cancelled()=>{},_ = tx.send(json!({"version":VERSION,"id":id,"event":{"type":"done","result":result}}))=>{}}}
             });
         } else {
             let tx = output_tx.clone();
             let transport_stop = stop.clone();
-            tasks.spawn(async move {let response=match management::dispatch(&method,&params).await{Ok(value)=>json!({"version":VERSION,"id":id,"result":value}),Err(message)=>json!({"version":VERSION,"id":id,"error":{"kind":"invalid_spec","message":message}})};tokio::select!{_ = transport_stop.cancelled()=>{},_ = tx.send(response)=>{}}});
+            tasks.spawn(async move {
+                let response = match management::dispatch(&method, &params).await {
+                    Ok(value) => json!({"version":VERSION,"id":id,"result":value}),
+                    Err(message) => failure(id, Problem::new(ErrorKind::InvalidSpec, message)),
+                };
+                tokio::select! {_ = transport_stop.cancelled()=>{},_ = tx.send(response)=>{}}
+            });
         }
         // Completed ids stay reserved for the connection to prevent accidental cancellation of a reused id.
         while tasks.try_join_next().is_some() {}
     }
     stop.cancel();
-    signal.abort();
     let drain = async { while tasks.join_next().await.is_some() {} };
     if tokio::time::timeout(std::time::Duration::from_secs(120), drain)
         .await

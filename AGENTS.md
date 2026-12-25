@@ -14,6 +14,7 @@ Harness Bridge is a native core with separate language integrations. Preserve th
 | `packages/node/` | Node.js transport, JavaScript cancellation, event replay, scheduling, and public SDK types/API |
 | `examples/node/` | Applications demonstrating the published Node.js SDK |
 | `docs/PROTOCOL.md` | The versioned, language-neutral JSONL contract |
+| `docs/protocol/v1.schema.json` | The same contract for machines; protocol changes start here, see "Changing the protocol" in `CONTRIBUTING.md` |
 
 - The core must build with Cargo and run without Node.js or other language SDKs installed.
 - SDKs call the core through the documented protocol. Do not import core implementation files, parse provider
@@ -21,6 +22,8 @@ Harness Bridge is a native core with separate language integrations. Preserve th
   SDKs may validate language-specific values and serialization before transmission.
 - Put future language integrations in separate packages with their own dependencies and examples.
   Examples must import the public library, not its source files or private modules.
+- Keep everything specific to one provider in its module under `core/src/providers/`. Code elsewhere works with the
+  `Provider` description and never branches on a provider's name. See "Adding a provider" in `CONTRIBUTING.md`.
 - Keep transport envelopes, domain behavior, and provider-specific records separate. Update protocol
   documentation and affected SDK contracts together. Preserve protocol version 1 and public API compatibility
   unless the requested work explicitly includes a breaking change.
@@ -133,7 +136,7 @@ do not introduce another JavaScript lockfile. Run commands from the repository r
 | Documentation only | Check accuracy, relative links, and `git diff --check`; runtime tests are unnecessary |
 
 ```sh
-docker build -t hbridge-test-provider -f core/tests/docker-fixture/Dockerfile .
+docker build -t hbridge-test-provider --build-arg AGENT_UID="$(id -u)" -f core/tests/docker-fixture/Dockerfile .
 HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider yarn test:docker
 ```
 

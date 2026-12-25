@@ -21,9 +21,11 @@ It is a single native executable, `hbridge`, with a typed Node.js SDK and a JSON
 
 - **One interface.** The same options, events, and result shape for both providers.
 - **Your subscription.** API keys are removed from the agent's environment, and API billing needs explicit opt-in.
-- **Isolated by default.** Every run gets a fresh Docker container. If Docker is unavailable the run fails; it never
-  moves to your host.
+- **Isolated by default.** Every run gets a fresh, unprivileged Docker container without access to your host's services
+  or private network. If Docker is unavailable the run fails; it never moves to your host.
 - **Read-only by default.** Agents can edit files only when you ask for `edit` or `full`.
+- **Bounded by default.** A run stops after 60 minutes, and its container gets 4 GB of memory and 2 CPUs. You can
+  change or remove [each limit](docs/REFERENCE.md#time-memory-and-cpu).
 - **Cleans up after itself.** Cancellation and timeouts stop the agent and remove its container before the result arrives.
 - **Built for services.** Bounded queues, reusable workers, structured output, session resume, and Git worktrees.
 
@@ -42,7 +44,7 @@ and SHA-256 checksums to the [releases page](https://github.com/yarikleto/harnes
 
 ## Quick start
 
-Build the agent image and sign in once:
+Build the agent image, then sign in from your project's directory:
 
 ```bash
 hbridge docker build
@@ -50,9 +52,12 @@ hbridge docker login claude   # or: codex
 hbridge doctor
 ```
 
+Each project has its own login and sessions, so sign in once per project. To share one login between projects instead,
+add `--home default` to `docker login`, `doctor`, and `run`; [the reference](docs/REFERENCE.md#homes) has the details.
+
 `doctor` checks both providers, so it reports a problem for one you have not signed in to.
 
-Then run an agent in the current directory:
+Then run an agent in the current directory. Without `-C`, an agent in Docker gets an empty directory instead:
 
 ```bash
 hbridge run -a claude -C "$PWD" -f text "Summarize this repository"
@@ -65,14 +70,18 @@ More things to try:
 hbridge run -a codex -p edit -t 10m -C "$PWD" -f text "Fix the failing tests"
 
 # Get an answer that matches a JSON Schema.
-hbridge run -a codex --schema schema.json -f json "Extract the TODOs"
+hbridge run -a codex -C "$PWD" --schema schema.json -f json "Extract the TODOs"
 
 # Continue an earlier session.
-hbridge run -a claude --resume "$SESSION_ID" -f text "Explain your findings"
+hbridge run -a claude -C "$PWD" --resume "$SESSION_ID" -f text "Explain your findings"
 
 # Give a task its own Git checkout, then pass the returned path as -C.
 hbridge worktree add "$PWD" --name task-42
 ```
+
+In Docker, `.git` is read-only even for `edit` and `full`. Add `--allow-commits` to let the agent commit: it works on a
+private copy of the Git directory, and hbridge checks and imports the new commits after the run. The
+[reference](docs/REFERENCE.md#commits) explains what is imported.
 
 Without `-f`, `run` streams one JSON event per line. The last event, `done`, carries the result that decides success.
 
@@ -82,7 +91,7 @@ Without `-f`, `run` streams one JSON event per line. The last event, `done`, car
 | --- | --- | --- |
 | `read-only` (default) | Mounted read-only | Reviews, questions, analysis |
 | `edit` | Mounted read-write | Code changes |
-| `full` | Mounted read-write, no approval prompts | Unattended work inside the container |
+| `full` | Same as `edit` | Host runs without the provider's approval prompts and sandbox |
 
 `--local` runs the agent directly on your machine instead. The provider's own controls are then the only protection,
 so read [how permissions differ on the host](docs/REFERENCE.md#permission-levels) first.
@@ -134,7 +143,8 @@ Start `hbridge rpc` as a subprocess and exchange one JSON object per line:
 ```
 
 The [protocol](docs/PROTOCOL.md) documents every message and includes a complete Python client that uses only the
-standard library.
+standard library. `hbridge protocol schema` prints a [JSON Schema](docs/protocol/v1.schema.json) of the messages, for
+example to generate types.
 
 ## How it works
 
@@ -157,7 +167,7 @@ All execution policy lives in the Rust core, so every integration gets the same 
 | Guide | What it covers |
 | --- | --- |
 | [Reference](docs/REFERENCE.md) | Every option, exit codes, events, authentication, configuration profiles |
-| [Production services](docs/PRODUCTION.md) | Worker pools, queue limits, shutdown, Kubernetes |
+| [Production services](docs/PRODUCTION.md) | Worker pools, queue limits, audit log, shutdown, Kubernetes |
 | [Protocol](docs/PROTOCOL.md) | The JSONL contract for SDK authors |
 | [Node.js SDK](packages/node/README.md) | Client options, pools, errors |
 | [Changelog](CHANGELOG.md) | What changed in each version |

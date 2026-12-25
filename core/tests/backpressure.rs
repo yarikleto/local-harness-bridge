@@ -1,6 +1,8 @@
 //! The native process must complete cancellation even when its caller stops reading stdout.
 #![cfg(unix)]
+mod protocol_schema;
 
+use protocol_schema::assert_described;
 use serde_json::{Value, json};
 use std::{
     os::unix::fs::PermissionsExt,
@@ -98,6 +100,7 @@ async fn scalar_envelopes_and_invalid_stream_parameters_report_errors_without_pa
             .unwrap()
             .expect("invalid envelope crashed native RPC");
         let response: Value = serde_json::from_str(&line).unwrap();
+        assert_described("Response", [&response]);
         assert_eq!(response["error"]["kind"], "protocol", "{response}");
     }
     input

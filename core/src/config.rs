@@ -1,3 +1,4 @@
+use crate::run_spec::{Field, RunSpec};
 use serde_json::{Value, json};
 use std::{
     env, fs,
@@ -82,30 +83,9 @@ pub fn load(paths: &[PathBuf], required: &[PathBuf]) -> Result<Value, String> {
 
 fn profile(value: &Value, base: &Path) -> Result<Value, String> {
     let obj = value.as_object().ok_or("profile must be an object")?;
-    const KEYS: &[&str] = &[
-        "description",
-        "harness",
-        "model",
-        "effort",
-        "cwd",
-        "addDirs",
-        "permission",
-        "systemPrompt",
-        "resume",
-        "schema",
-        "ephemeral",
-        "timeoutMs",
-        "eventBufferBytes",
-        "maxRecordBytes",
-        "env",
-        "allowApiKeys",
-        "requireSubscription",
-        "extraArgs",
-        "bin",
-        "sandbox",
-    ];
     for key in obj.keys() {
-        if !KEYS.contains(&key.as_str()) {
+        let is_default = Field::parse(key).is_some_and(|field| field != Field::Prompt);
+        if key != "description" && !is_default {
             return Err(format!("unknown profile key {key}"));
         }
     }
@@ -119,7 +99,7 @@ fn profile(value: &Value, base: &Path) -> Result<Value, String> {
     if check.get("resume").is_some() {
         check.as_object_mut().unwrap().remove("ephemeral");
     }
-    crate::execution::validate_spec(&check)?;
+    RunSpec::decode(&check)?;
     if let Some(schema) = value.get("schema") {
         if !schema.is_string() && !schema.is_object() {
             return Err("schema must be a JSON object or file path".into());
@@ -131,31 +111,19 @@ fn profile(value: &Value, base: &Path) -> Result<Value, String> {
         }
     }
     let mut out = value.clone();
-    for key in ["cwd", "bin"] {
-        if let Some(path) = out[key].as_str() {
-            if key == "cwd" || path.contains('/') {
-                out[key] = json!(absolute(base, path).to_string_lossy());
-            }
+    for field in [Field::Cwd, Field::AddDirs, Field::Images] {
+        if let Some(paths) = out.get_mut(field.as_str()) {
+            resolve_paths(paths, base);
         }
     }
-    {
-        let key = "addDirs";
-        if let Some(items) = out[key].as_array() {
-            out[key] = Value::Array(
-                items
-                    .iter()
-                    .map(|x| json!(absolute(base, x.as_str().unwrap()).to_string_lossy()))
-                    .collect(),
-            );
-        }
+    if let Some(mounts) = out.pointer_mut("/sandbox/mounts") {
+        resolve_paths(mounts, base);
     }
-    if let Some(items) = out["sandbox"]["mounts"].as_array() {
-        out["sandbox"]["mounts"] = Value::Array(
-            items
-                .iter()
-                .map(|x| json!(absolute(base, x.as_str().unwrap()).to_string_lossy()))
-                .collect(),
-        );
+    if let Some(bin) = out.get_mut(Field::Bin.as_str()) {
+        // A plain name is looked up in PATH instead.
+        if bin.as_str().is_some_and(|bin| bin.contains('/')) {
+            resolve_paths(bin, base);
+        }
     }
     if let Some(source) = out["schema"].as_str() {
         if !source.trim_start().starts_with('{') {
@@ -163,6 +131,15 @@ fn profile(value: &Value, base: &Path) -> Result<Value, String> {
         }
     }
     Ok(out)
+}
+
+/// Makes a path, or each path in a list, absolute. Relative ones start at `base`.
+fn resolve_paths(value: &mut Value, base: &Path) {
+    match value {
+        Value::String(path) => *path = absolute(base, path).to_string_lossy().into_owned(),
+        Value::Array(paths) => paths.iter_mut().for_each(|path| resolve_paths(path, base)),
+        _ => {}
+    }
 }
 
 pub fn merge(base: &mut Value, over: &Value) {
@@ -193,6 +170,13 @@ pub fn schema(source: &str) -> Result<Value, String> {
 }
 
 pub fn resolve(config: &Value, name: Option<&str>, overrides: &Value) -> Result<Value, String> {
+    let spec = layer(config, name, overrides)?;
+    RunSpec::decode(&spec)?;
+    Ok(spec)
+}
+
+/// Combines defaults, a profile, and overrides into a RunSpec that has not been validated yet.
+pub fn layer(config: &Value, name: Option<&str>, overrides: &Value) -> Result<Value, String> {
     let mut out = config["defaults"].clone();
     if !out.is_object() {
         out = json!({});
@@ -208,7 +192,6 @@ pub fn resolve(config: &Value, name: Option<&str>, overrides: &Value) -> Result<
     if let Some(source) = out["schema"].as_str() {
         out["schema"] = schema(source)?;
     }
-    crate::execution::validate_spec(&out)?;
     Ok(out)
 }
 

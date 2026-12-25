@@ -68,7 +68,7 @@ if "--help" in ARGS:
           "--tools --disallowedTools --strict-mcp-config --setting-sources --model --effort --add-dir "
           "--append-system-prompt --resume --no-session-persistence --json-schema --json "
           "--skip-git-repo-check --sandbox --cd --ephemeral --output-schema --config "
-          "--dangerously-bypass-approvals-and-sandbox")
+          "--dangerously-bypass-approvals-and-sandbox --ignore-user-config --ignore-rules")
     sys.exit(0)
 
 prompt = sys.stdin.read()
@@ -144,5 +144,9 @@ elif MODE == "write":
         answer("write allowed")
     except OSError:
         answer("write denied")
+elif MODE == "shell":
+    # The prompt is a script acting as a hostile or ordinary agent inside the sandbox.
+    done = subprocess.run(["sh", "-c", prompt], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    answer(done.stdout + done.stderr)
 else:
     answer(prompt if MODE == "echo" else ENV.get("FAKE_TEXT", "OK"))

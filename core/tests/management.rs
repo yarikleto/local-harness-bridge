@@ -1,5 +1,8 @@
 //! Offline regression coverage for native configuration and managed Git ownership.
+mod protocol_schema;
+
 use harness_bridge_core::config;
+use protocol_schema::assert_described;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -110,6 +113,11 @@ impl Rpc {
         let response: Value = serde_json::from_str(&line).unwrap();
         assert_eq!(response["id"], self.next_id);
         assert_eq!(response["version"], 1);
+        assert_described("Response", [&response]);
+        if let Some(result) = response.get("result") {
+            let definition = format!("Methods/properties/{method}/properties/result");
+            assert_described(&definition, [result]);
+        }
         response
     }
 
@@ -275,7 +283,7 @@ async fn managed_worktrees_share_identity_reuse_branches_and_preserve_unmanaged_
     rpc.failure(
         "worktree.remove",
         json!({"repo":repo,"path":repo}),
-        "refusing to remove",
+        "worktree was not created by hbridge; refusing to remove",
     )
     .await;
     let external = root.path().join("external checkout");
@@ -311,6 +319,23 @@ async fn managed_worktrees_share_identity_reuse_branches_and_preserve_unmanaged_
         .success()
     );
     assert!(repo.join("README.md").exists());
+    rpc.close().await;
+}
+
+#[tokio::test]
+async fn bare_repositories_are_listed_without_a_commit() {
+    let root = temp_root();
+    let source = repository(root.path(), "source");
+    let bare = root.path().join("bare.git");
+    let tree = root.path().join("tree");
+    let (bare, tree) = (bare.to_str().unwrap(), tree.to_str().unwrap());
+    git(&source, &["clone", "-q", "--bare", ".", bare]);
+    git(Path::new(bare), &["worktree", "add", "-q", tree, "main"]);
+    let mut rpc = Rpc::start(root.path());
+    let listed = rpc.success("worktree.list", json!({"repo":tree})).await;
+    assert!(listed[0].get("head").is_none(), "{listed}");
+    assert_eq!(listed[1]["branch"], "main", "{listed}");
+    assert!(listed[1]["head"].is_string(), "{listed}");
     rpc.close().await;
 }
 
@@ -379,6 +404,51 @@ async fn worktree_removal_requires_force_for_dirty_files_and_unmerged_commits() 
         .status
         .success()
     );
+    rpc.close().await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn worktree_removal_never_runs_git_inside_a_planted_repository() {
+    let root = temp_root();
+    let repo = repository(root.path(), "repo");
+    let mut rpc = Rpc::start(root.path());
+    let tree = rpc
+        .success(
+            "worktree.add",
+            json!({"repo":repo,"options":{"name":"task"}}),
+        )
+        .await;
+    let path = PathBuf::from(tree["path"].as_str().unwrap());
+    let executed = root.path().join("executed");
+    let nested = path.join("nested");
+    fs::create_dir(&nested).unwrap();
+    git(&nested, &["init", "-q"]);
+    git(&nested, &["config", "user.name", "Fixture"]);
+    git(
+        &nested,
+        &["config", "user.email", "fixture@example.invalid"],
+    );
+    git(&nested, &["config", "commit.gpgsign", "false"]);
+    git(&nested, &["commit", "-q", "--allow-empty", "-m", "nested"]);
+    let command = format!("touch '{}'; false", executed.display());
+    git(&nested, &["config", "core.fsmonitor", &command]);
+    git(&path, &["add", "nested"]);
+    let _ = fs::remove_file(&executed);
+    rpc.failure(
+        "worktree.remove",
+        json!({"repo":repo,"path":path}),
+        "nested repositories",
+    )
+    .await;
+    assert!(!executed.exists());
+    rpc.success(
+        "worktree.remove",
+        json!({"repo":repo,"path":path,"options":{"force":true}}),
+    )
+    .await;
+    assert!(!executed.exists());
+    assert!(!path.exists());
     rpc.close().await;
 }
 
@@ -474,4 +544,36 @@ async fn foreign_repository_checkouts_inside_a_managed_root_block_management() {
     );
     assert!(path.join("README.md").exists());
     rpc.close().await;
+}
+
+/// Stands in for a busy daemon that is still removing an exited `--rm` container.
+const SLOW_REMOVAL_DOCKER: &str = r#"#!/bin/sh
+case "$*" in
+  *--filter*) printf 'llmb-claude-slow\t999999999\n' ;;
+  "rm "*)
+    echo attempt >>"$0.removals"
+    echo "Error response from daemon: removal of container llmb-claude-slow is already in progress" >&2
+    exit 1
+    ;;
+  "ps "*) [ "$(wc -l <"$0.removals")" -ge 6 ] || echo llmb-claude-slow ;;
+esac
+"#;
+
+#[tokio::test]
+async fn cleanup_waits_for_a_removal_the_daemon_already_started() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp_root();
+    let docker = root.path().join("docker");
+    fs::write(&docker, SLOW_REMOVAL_DOCKER).unwrap();
+    fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", root.path().display());
+    let output = Command::new(env!("CARGO_BIN_EXE_hbridge"))
+        .args(["docker", "gc"])
+        .env("PATH", path)
+        .output()
+        .await
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let removed: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(removed, json!(["llmb-claude-slow"]));
 }

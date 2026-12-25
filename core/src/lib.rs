@@ -1,8 +1,34 @@
+#![warn(clippy::undocumented_unsafe_blocks)]
+
+pub mod agent_image;
+pub mod audit;
+pub mod commits;
 pub mod config;
+mod container_events;
+mod container_login;
 mod digest;
+pub mod environment;
 pub mod execution;
+mod git_hooks;
+mod git_includes;
+mod git_pointers;
+mod git_protection;
+pub mod homes;
 pub mod images;
+mod interfaces;
+pub mod limits;
 pub mod management;
+mod mounts;
+mod names;
+mod nested_repositories;
+mod network_policy;
+pub mod problem;
+mod processes;
 pub mod providers;
+mod repository_watch;
 pub mod rpc;
+pub mod run_spec;
 pub mod sandbox;
+pub mod stop_signals;
+mod subscription;
+pub mod terminal;

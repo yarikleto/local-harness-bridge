@@ -18,6 +18,7 @@ export class EventChannel implements AsyncIterable<AgentEvent> {
   #waiter: ((result: IteratorResult<AgentEvent>) => void) | undefined;
   #closed = false;
   #claimed = false;
+  #replayDropped = false;
   readonly budget: number;
   overflowError: RunError | undefined;
 
@@ -26,9 +27,12 @@ export class EventChannel implements AsyncIterable<AgentEvent> {
     this.budget = Number.isSafeInteger(budget) && budget > 0 ? budget : DEFAULT_EVENT_BUFFER_BYTES;
   }
 
-  /** False means replay overflowed; the owner must request execution cancellation. */
+  /**
+   * False means a consumer fell behind and events were lost; the owner must request execution cancellation.
+   * Without a consumer nobody is missing events, so overflow only gives up replay.
+   */
   push(value: AgentEvent): boolean {
-    if (this.#closed) return true;
+    if (this.#closed || this.#replayDropped) return true;
     if (this.overflowError) return false;
     if (this.#waiter) {
       const waiter = this.#waiter;
@@ -40,22 +44,28 @@ export class EventChannel implements AsyncIterable<AgentEvent> {
     try {
       bytes = Buffer.byteLength(JSON.stringify(value), 'utf8');
     } catch {
-      this.overflowError = {
-        kind: 'event_overflow',
-        message: 'event replay byte accounting failed: event is not JSON serializable',
-      };
-      return false;
+      return this.#overflow('event replay byte accounting failed: event is not JSON serializable');
     }
     if (bytes > this.budget - this.#bytes) {
-      this.overflowError = {
-        kind: 'event_overflow',
-        message: `unread events exceeded eventBufferBytes (${this.budget} UTF-8 JSON bytes)`,
-      };
-      return false;
+      return this.#overflow(`unread events exceeded eventBufferBytes (${this.budget} UTF-8 JSON bytes)`);
     }
     this.#bytes += bytes;
     this.#buffer.push({ value, bytes });
     return true;
+  }
+
+  #overflow(message: string): boolean {
+    this.overflowError = { kind: 'event_overflow', message };
+    if (this.#claimed) return false;
+    this.#replayDropped = true;
+    this.#discardBuffer();
+    return true;
+  }
+
+  #discardBuffer(): void {
+    this.#buffer = [];
+    this.#head = 0;
+    this.#bytes = 0;
   }
 
   /** The overflow diagnostic and one final result are reserved outside the replay budget. */
@@ -124,9 +134,7 @@ export class EventChannel implements AsyncIterable<AgentEvent> {
   }
 
   #detach(): Promise<IteratorResult<AgentEvent>> {
-    this.#buffer = [];
-    this.#head = 0;
-    this.#bytes = 0;
+    this.#discardBuffer();
     this.close();
     return Promise.resolve({ value: undefined, done: true });
   }

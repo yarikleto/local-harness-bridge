@@ -92,7 +92,7 @@ input.on('line', (line) => {
     const offset = lines.indexOf(Buffer.from('П')) + 1;
     process.stdout.write(lines.subarray(0, offset));
     process.stdout.write(lines.subarray(offset));
-    if (mode === 'flood') {
+    if (mode === 'flood' || mode === 'flood-finish') {
       for (let i = 0; i < 20; i++) emit(request.id, { event: { type: 'text', text: 'x'.repeat(100) } });
     }
   }

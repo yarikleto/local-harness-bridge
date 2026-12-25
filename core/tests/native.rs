@@ -1,7 +1,11 @@
 //! Native regression coverage: provider subprocesses never depend on a JS runtime.
+mod protocol_schema;
+
 use harness_bridge_core::execution::execute;
+use protocol_schema::assert_described;
 use serde_json::{Value, json};
 use std::{
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -25,12 +29,14 @@ fn spec(harness: &str, mode: &str) -> Value {
 }
 
 async fn run(spec: Value) -> Value {
-    timeout(
+    let result = timeout(
         Duration::from_secs(15),
         execute(spec, None, CancellationToken::new()),
     )
     .await
-    .expect("native execution did not finish")
+    .expect("native execution did not finish");
+    assert_described("RunResult", [&result]);
+    result
 }
 
 async fn stream(spec: Value) -> (Vec<Value>, Value) {
@@ -43,6 +49,7 @@ async fn stream(spec: Value) -> (Vec<Value>, Value) {
     {
         events.push(event);
     }
+    assert_described("Event", &events);
     (events, task.await.unwrap())
 }
 
@@ -266,6 +273,74 @@ async fn cancellation_reaps_descendants_and_normal_exit_reaps_lingering_pipes() 
     }
 }
 
+/// Runs the provider fixture after starting a daemon in its own session. The daemon loses its parent only
+/// after an inspection could see it, and then starts one more process.
+fn provider_with_orphaned_daemon(dir: &Path) -> PathBuf {
+    let script = r#"#!/usr/bin/env python3
+import json, os, runpy, subprocess, sys, time
+
+def start(role):
+    return subprocess.Popen([sys.executable, __file__, role, str(os.getpid())], start_new_session=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+marker = os.environ["ORPHAN_PIDS"]
+role = sys.argv[1]
+if role == "intermediate":
+    start("daemon")
+    time.sleep(1.5)
+elif role == "daemon":
+    while os.getppid() == int(sys.argv[2]):
+        time.sleep(0.01)
+    late = start("late")
+    with open(marker + ".tmp", "w") as file:
+        json.dump({"leader": os.getpid(), "grandchild": late.pid}, file)
+    os.rename(marker + ".tmp", marker)
+    late.wait()
+elif role == "late":
+    time.sleep(1000)
+else:
+    if role == "exec":
+        start("intermediate").wait()
+        while not os.path.exists(marker):
+            time.sleep(0.01)
+    runpy.run_path(os.environ["FIXTURE"], run_name="__main__")
+"#;
+    let provider = dir.join("provider-with-orphaned-daemon.py");
+    std::fs::write(&provider, script).unwrap();
+    std::fs::set_permissions(&provider, std::fs::Permissions::from_mode(0o755)).unwrap();
+    provider
+}
+
+#[tokio::test]
+async fn orphaned_daemons_and_their_later_children_end_with_the_run() {
+    for mode in ["hang", "ok"] {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("orphans.json");
+        let _guard = PidGuard(marker.clone());
+        let mut input = spec("codex", mode);
+        input["requireSubscription"] = json!(false);
+        input["bin"] = json!(provider_with_orphaned_daemon(dir.path()));
+        input["env"]["FIXTURE"] = json!(fixture());
+        input["env"]["ORPHAN_PIDS"] = json!(marker);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(execute(input, None, cancel.clone()));
+        let orphans = wait_marker(&marker).await;
+        if mode == "hang" {
+            cancel.cancel();
+        }
+        let result = timeout(Duration::from_secs(12), task)
+            .await
+            .unwrap()
+            .unwrap();
+        if mode == "hang" {
+            assert_eq!(result["error"]["kind"], "aborted", "{result}");
+        } else {
+            assert_eq!(result["ok"], true, "{result}");
+        }
+        assert_dead(&orphans).await;
+    }
+}
+
 #[tokio::test]
 async fn invalid_specs_fail_without_spawning_and_always_publish_done() {
     for input in [
@@ -273,7 +348,11 @@ async fn invalid_specs_fail_without_spawning_and_always_publish_done() {
         json!({"harness":"unknown","prompt":"hi"}),
         json!({"harness":"claude","prompt":""}),
         json!({"harness":"claude","prompt":"hi","maxRecordBytes":0}),
+        json!({"harness":"claude","prompt":"hi","timeoutMs":-1}),
+        json!({"harness":"claude","prompt":"hi","timeoutMs":1e300}),
         json!({"harness":"claude","prompt":"hi","sandbox":null}),
+        json!({"harness":"claude","prompt":"hi","sandbox":{"kind":"docker","cpus":0.000001}}),
+        json!({"harness":"claude","prompt":"hi","sandbox":{"kind":"docker","memory":0}}),
     ] {
         let (events, result) = stream(input).await;
         assert_eq!(result["error"]["kind"], "invalid_spec", "{result}");
@@ -367,6 +446,7 @@ async fn native_cli_runs_with_only_system_tools_on_path() {
         String::from_utf8_lossy(&output.stderr)
     );
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_described("RunResult", [&result]);
     assert_eq!(result["ok"], true);
     assert_eq!(result["text"], "OK");
 }
@@ -400,7 +480,9 @@ async fn receive(output: &mut Lines<BufReader<ChildStdout>>) -> Value {
         .expect("RPC response timed out")
         .unwrap()
         .expect("RPC closed without responding");
-    serde_json::from_str(&line).expect("RPC stdout was not JSONL")
+    let response = serde_json::from_str(&line).expect("RPC stdout was not JSONL");
+    assert_described("Response", [&response]);
+    response
 }
 
 #[tokio::test]
@@ -538,17 +620,29 @@ async fn rpc_eof_cancels_active_runs_and_unknown_methods_report_errors() {
     assert_dead(&pids).await;
 }
 
-/// Build a credential-free image with Python and expose the fixture as `claude`.
-/// Set HBRIDGE_TEST_DOCKER_IMAGE to that image before running ignored Docker tests.
 #[tokio::test]
-#[ignore = "requires Docker and a credential-free fixture image"]
-async fn docker_read_only_mount_blocks_provider_writes() {
-    let image = std::env::var("HBRIDGE_TEST_DOCKER_IMAGE").expect("set HBRIDGE_TEST_DOCKER_IMAGE");
+async fn cli_timeout_replaces_the_configured_one_and_zero_removes_it() {
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("protected.txt");
-    std::fs::write(&target, "original").unwrap();
-    let input = json!({"harness":"claude","prompt":"fixture","cwd":dir.path(),"permission":"read-only","requireSubscription":false,"sandbox":{"kind":"docker","image":image},"env":{"FAKE_MODE":"write","FAKE_WRITE_PATH":target.to_string_lossy()},"timeoutMs":10000});
-    let result = run(input).await;
-    assert_eq!(result["text"], "write denied", "{result}");
-    assert_eq!(std::fs::read_to_string(target).unwrap(), "original");
+    let config = dir.path().join("config.json");
+    std::fs::write(&config, r#"{"defaults":{"timeoutMs":1}}"#).unwrap();
+    let run = async |timeout_flags: &[&str]| -> Value {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hbridge"));
+        command
+            .args(["run", "--local", "-a", "claude", "-f", "json", "--config"])
+            .arg(&config)
+            .args(timeout_flags)
+            .arg("fixture request")
+            .env("LLMB_CLAUDE_BIN", fixture())
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        let output = timeout(Duration::from_secs(12), command.output())
+            .await
+            .expect("the CLI did not finish")
+            .unwrap();
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let configured = run(&[]).await;
+    assert_eq!(configured["error"]["message"], "timed out after 1 ms");
+    let unlimited = run(&["--timeout", "0"]).await;
+    assert_eq!(unlimited["ok"], true, "{unlimited}");
 }

@@ -74,6 +74,32 @@ test('native core cancels its provider through the SDK RPC session', async () =>
   await iterator.return?.();
 });
 
+test('SDK runs reach the audit log with their label', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'hbridge-native-audit-'));
+  const log = join(directory, 'audit.jsonl');
+  const client = createPublishedClient({ bin: coreBin, env: { HBRIDGE_AUDIT_LOG: log } });
+  try {
+    const result = await client.runToCompletion(provider('claude', { label: 'client-a' }));
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const rejected = await client.runToCompletion(provider('claude', { label: 'not a label' }));
+    assert.equal(rejected.error?.kind, 'invalid_spec');
+    const records = (await readFile(log, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    assert.deepEqual(
+      records.map(({ label, outcome, cwd }) => ({ label, outcome, cwd })),
+      [
+        { label: 'client-a', outcome: 'ok', cwd: process.cwd() },
+        { label: undefined, outcome: 'invalid_spec', cwd: process.cwd() },
+      ],
+    );
+  } finally {
+    await client.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('published SDK reuses and rotates the built native core for mixed operations', { timeout: 15_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'hbridge-native-reuse-'));
   const wrapper = join(directory, 'core.sh');

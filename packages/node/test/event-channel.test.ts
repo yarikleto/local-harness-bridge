@@ -26,11 +26,12 @@ test('replay retains insertion-time byte accounting when the caller mutates an e
 
 test('overflow reserves its diagnostic and exactly one final result beyond the replay budget', async () => {
   const channel = new EventChannel(1);
+  const iterator = channel[Symbol.asyncIterator]();
   assert.equal(channel.push({ type: 'text', text: 'too large' }), false);
   channel.finish(result);
   channel.finish(result);
   const events = [];
-  for await (const event of channel) events.push(event);
+  for await (const event of iterator) events.push(event);
   assert.deepEqual(
     events.map((event) => event.type),
     ['error', 'done'],

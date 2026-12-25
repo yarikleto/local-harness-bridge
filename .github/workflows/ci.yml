@@ -74,14 +74,25 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
+    env:
+      HBRIDGE_TEST_DOCKER_IMAGE: hbridge-test-provider
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-      - run: docker build -t hbridge-test-provider -f core/tests/docker-fixture/Dockerfile .
-      - name: Native Docker mount enforcement (no provider credentials)
+      - run: docker build -t hbridge-test-provider --build-arg AGENT_UID="$(id -u)" -f core/tests/docker-fixture/Dockerfile .
+      - name: Docker isolation (no provider credentials)
+        run: cargo test --manifest-path core/Cargo.toml --locked --test docker -- --ignored
+      - name: Workspace ownership when hbridge runs as root
         env:
-          HBRIDGE_TEST_DOCKER_IMAGE: hbridge-test-provider
-        run: cargo test --manifest-path core/Cargo.toml --locked --test native -- --ignored
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo --preserve-env
+        run: cargo test --manifest-path core/Cargo.toml --locked --test docker -- --ignored ownership
+      - name: Network restrictions when the daemon has a public IPv6 prefix
+        run: |
+          sudo touch /etc/docker/daemon.json
+          config=$(jq --slurp '(.[0] // {}) + {ipv6: true, "fixed-cidr-v6": "2001:db8:5::/64"}' /etc/docker/daemon.json)
+          echo "$config" | sudo tee /etc/docker/daemon.json
+          sudo systemctl restart docker
+          cargo test --manifest-path core/Cargo.toml --locked --test docker -- --ignored on_an_explicit_network

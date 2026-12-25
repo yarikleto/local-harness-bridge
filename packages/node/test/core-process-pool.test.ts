@@ -179,7 +179,8 @@ test('invalid core pool limits fail before any process starts', () => {
 });
 
 test('shutdown allows active controls to complete and bounds a stalled worker exit', { timeout: 5000 }, async (t) => {
-  const graceful = await fixture(t);
+  // Long enough for the fixture process to start on a busy machine; the stalled half checks the bound.
+  const graceful = await fixture(t, { cancelGraceMs: 4_000 });
   const request = graceful.client.request('protocol.info');
   const closing = graceful.client.close();
   assert.deepEqual(await request, { method: 'protocol.info', params: {} });

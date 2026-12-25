@@ -1,0 +1,1071 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/yarikleto/harness-bridge/main/docs/protocol/v1.schema.json",
+  "title": "Harness Bridge process protocol, version 1",
+  "description": "One JSONL record of `hbridge rpc`: a request on stdin or a response on stdout. `additionalProperties: false` marks objects in which an unknown member is an error. `additionalProperties: true` marks objects whose receiver ignores members that it does not know. Later cores of version 1 may add optional members, methods, and accepted values of request options, such as another `Harness`. They do not remove or rename anything, change a default or a meaning, or reject what was accepted before.",
+  "anyOf": [{ "$ref": "#/$defs/Request" }, { "$ref": "#/$defs/Response" }],
+  "$defs": {
+    "Harness": {
+      "description": "A provider. Later cores may accept more.",
+      "enum": ["claude", "codex"]
+    },
+    "Permission": {
+      "description": "What the agent may do in its workspaces.",
+      "enum": ["read-only", "edit", "full"]
+    },
+    "Effort": {
+      "description": "Reasoning effort. Both providers receive `minimal` as `low`.",
+      "enum": ["minimal", "low", "medium", "high", "xhigh", "max"]
+    },
+    "Argument": {
+      "description": "Text for one process argument, which cannot contain NUL.",
+      "type": "string",
+      "pattern": "^[^\\x00]*$"
+    },
+    "RunSpec": {
+      "description": "A run. The core reports a problem with it as an `invalid_spec` error in the final result, not as an error response.",
+      "type": "object",
+      "properties": {
+        "harness": { "$ref": "#/$defs/Harness" },
+        "prompt": {
+          "description": "The task. It must contain more than whitespace.",
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "model": {
+          "description": "Provider model ID or alias. The provider chooses when this is absent or empty.",
+          "$ref": "#/$defs/Argument"
+        },
+        "effort": { "$ref": "#/$defs/Effort" },
+        "cwd": {
+          "description": "Working directory. Relative paths start at the directory in which the core was started. Without it, a Docker run gets an empty temporary directory, and a host run uses the core's directory. In Docker it also selects the default `home`.",
+          "$ref": "#/$defs/Argument"
+        },
+        "addDirs": {
+          "description": "More directories that the agent may access, resolved like `cwd`.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Argument" },
+          "default": []
+        },
+        "images": {
+          "description": "Image files for the prompt, resolved like `cwd`: `png`, `jpg`, `jpeg`, or `webp`, each a regular file of at most 20 MiB. Codex receives them as attachments, and Claude opens them with its Read tool. Docker mounts them read-only.",
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "pattern": "^[^\\x00]*[^/\\x00]\\.([pP][nN][gG]|[jJ][pP][eE]?[gG]|[wW][eE][bB][pP])$",
+            "examples": ["diagram.png"]
+          },
+          "default": []
+        },
+        "permission": {
+          "description": "What the agent may do in its workspaces.",
+          "$ref": "#/$defs/Permission",
+          "default": "read-only"
+        },
+        "systemPrompt": {
+          "description": "Instructions appended to the provider's system prompt, at most 102400 bytes of UTF-8.",
+          "$ref": "#/$defs/Argument",
+          "maxLength": 102400
+        },
+        "resume": {
+          "description": "`sessionId` (a UUID) of an earlier result. In Docker, only the `home` that created a session can resume it. Conflicts with `ephemeral`.",
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "schema": {
+          "description": "JSON Schema for the answer, at most 102400 bytes as compact JSON. The parsed answer is `structured` in the result.",
+          "type": "object"
+        },
+        "ephemeral": {
+          "description": "Do not store the session, so that it cannot be resumed.",
+          "type": "boolean",
+          "default": false
+        },
+        "timeoutMs": {
+          "description": "Milliseconds until the core stops the run, on the host and in Docker. Defaults to 60 minutes; `0` means no deadline.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "default": 3600000
+        },
+        "eventBufferBytes": {
+          "description": "Bytes of undelivered events, as UTF-8 JSON, before the run fails with `event_overflow`. Defaults to 8 MiB. Result-only runs ignore it. Write it without a fraction or exponent.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "default": 8388608
+        },
+        "maxRecordBytes": {
+          "description": "Bytes of one provider record before the run fails with `agent`. Defaults to 4 MiB. Write it without a fraction or exponent.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "default": 4194304
+        },
+        "env": {
+          "description": "Environment variables of the provider. Host runs add them to the caller's environment without its credentials; containers receive only these.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[^=\\x00]+$" },
+          "additionalProperties": { "$ref": "#/$defs/Argument" },
+          "default": {}
+        },
+        "allowApiKeys": {
+          "description": "Keep provider API keys and endpoints in the provider's environment.",
+          "type": "boolean",
+          "default": false
+        },
+        "requireSubscription": {
+          "description": "Check the login before the run, and stop the run if the provider reports API billing. Defaults to the opposite of `allowApiKeys`.",
+          "type": "boolean"
+        },
+        "extraArgs": {
+          "description": "Trusted arguments for the provider's command line. Never forward untrusted input. Claude rejects `--settings`, `--setting-sources`, and `--bare` while a subscription is required.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Argument" },
+          "default": []
+        },
+        "bin": {
+          "description": "Path or name of the provider's executable for runs on the host. Relative paths are resolved like `cwd`, and plain names are looked up in `PATH`. Defaults to `LLMB_CLAUDE_BIN` or `LLMB_CODEX_BIN`, then to the provider's name.",
+          "$ref": "#/$defs/Argument",
+          "minLength": 1
+        },
+        "sandbox": {
+          "description": "Where the run executes: Docker with these options, or `false` for the host.",
+          "$ref": "#/$defs/Sandbox",
+          "default": { "kind": "docker" }
+        },
+        "label": {
+          "description": "Client or tenant for the operator's audit log: letters, digits, `.`, `_`, and `-`, starting with a letter or digit. It has no other effect and never reaches the provider.",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        }
+      },
+      "required": ["harness", "prompt"],
+      "additionalProperties": false,
+      "not": {
+        "description": "`resume` and `ephemeral` are mutually exclusive.",
+        "properties": { "ephemeral": { "const": true } },
+        "required": ["resume", "ephemeral"]
+      }
+    },
+    "Sandbox": {
+      "description": "Docker options, or `false` to run on the host without isolation.",
+      "oneOf": [{ "const": false }, { "$ref": "#/$defs/DockerSandbox" }]
+    },
+    "DockerSandbox": {
+      "description": "Options of the container for a run.",
+      "type": "object",
+      "properties": {
+        "kind": { "description": "Selects Docker.", "const": "docker" },
+        "image": {
+          "description": "Local image that contains the provider CLIs, built by `hbridge docker build`. It is never pulled.",
+          "$ref": "#/$defs/Argument",
+          "minLength": 1,
+          "default": "llmb-agent"
+        },
+        "home": {
+          "description": "Name of the Docker home, the volume with provider logins and sessions. Defaults to the home of the project that contains `cwd`, or to `default` without `cwd`.",
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
+        },
+        "network": {
+          "description": "`docker run --network` value, used without restrictions. By default the agent reaches only the public internet, without the addresses of the machine that runs the core. Conflicts with `blockedNetworks`.",
+          "$ref": "#/$defs/Argument",
+          "minLength": 1
+        },
+        "blockedNetworks": {
+          "description": "IP addresses or CIDR ranges to block besides the defaults. A range must not have bits set after its prefix. Conflicts with an explicit network, also one in `dockerArgs`.",
+          "type": "array",
+          "maxItems": 1024,
+          "items": { "type": "string", "examples": ["203.0.113.0/24"] },
+          "default": []
+        },
+        "cpus": {
+          "description": "CPU time limit in CPUs: at least 0.01, or `0` for no limit. It may exceed the machine's CPU count.",
+          "type": "number",
+          "anyOf": [{ "const": 0 }, { "minimum": 0.01 }],
+          "default": 2
+        },
+        "memory": {
+          "description": "Memory limit including swap, as a Docker size such as `512m`, or `0` for no limit. Docker checks the size when it creates the container.",
+          "$ref": "#/$defs/Argument",
+          "minLength": 1,
+          "default": "4g"
+        },
+        "allowCommits": {
+          "description": "Let the agent commit in the repositories of `cwd` and `addDirs`. It works on a private Git directory, and the core imports the new commits after the run; `commits` in the result lists the outcome. `.git` stays read-only. No effect with `read-only` permission.",
+          "type": "boolean",
+          "default": false
+        },
+        "mounts": {
+          "description": "More host paths that the agent can write, resolved like `cwd` and mounted at the same path.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Argument" },
+          "default": []
+        },
+        "dockerArgs": {
+          "description": "Trusted arguments for `docker create`. Never forward untrusted input. A memory or CPU option here replaces `memory` or `cpus`, and a network option counts as an explicit `network`.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Argument" },
+          "default": []
+        }
+      },
+      "required": ["kind"],
+      "additionalProperties": false,
+      "not": {
+        "description": "An explicit network is not restricted, so `blockedNetworks` would have no effect.",
+        "properties": { "blockedNetworks": { "minItems": 1 } },
+        "required": ["network", "blockedNetworks"]
+      }
+    },
+    "ErrorKind": {
+      "description": "Why a run failed. `auth`: no usable login. `billing`: the provider would bill an API key although a subscription is required. `rate_limit`: the provider's quota is used up. `timeout`: `timeoutMs` passed. `aborted`: the run was cancelled. `spawn`: the run could not be started. `invalid_spec`: the request is not valid. `schema`: the answer does not match the requested schema, or the provider does not accept the schema. `event_overflow`: `eventBufferBytes` was exceeded. `agent`: any other failure of the provider.",
+      "enum": [
+        "auth",
+        "billing",
+        "rate_limit",
+        "timeout",
+        "aborted",
+        "spawn",
+        "invalid_spec",
+        "schema",
+        "event_overflow",
+        "agent"
+      ]
+    },
+    "RunError": {
+      "description": "A problem of a run.",
+      "type": "object",
+      "properties": {
+        "kind": { "$ref": "#/$defs/ErrorKind" },
+        "message": { "description": "Explanation for people; its text may change.", "type": "string" }
+      },
+      "required": ["kind", "message"],
+      "additionalProperties": true
+    },
+    "Usage": {
+      "description": "Accounting as the provider reports it. Claude totals describe the run; Codex totals of a resumed session include its earlier turns. Numbers may be written with a fraction, such as `10.0`.",
+      "type": "object",
+      "properties": {
+        "inputTokens": { "description": "Tokens read, including cached ones.", "type": "number" },
+        "outputTokens": { "description": "Tokens written.", "type": "number" },
+        "cachedInputTokens": { "description": "Part of `inputTokens` that came from the cache.", "type": "number" },
+        "reasoningTokens": { "description": "Tokens spent on reasoning.", "type": "number" },
+        "costUsd": {
+          "description": "The provider's estimate in US dollars at API prices. A subscription run is not billed this amount.",
+          "type": "number"
+        }
+      },
+      "additionalProperties": true
+    },
+    "RateLimitInfo": {
+      "description": "State of the subscription's quota.",
+      "type": "object",
+      "properties": {
+        "status": { "description": "The provider's own word, or `unknown`.", "type": "string" },
+        "resetsAt": { "description": "When the quota resets, in Unix seconds.", "type": "number" },
+        "utilization": {
+          "description": "Used fraction of each quota window by its name, such as `five_hour`.",
+          "type": "object",
+          "additionalProperties": { "type": "number" }
+        }
+      },
+      "required": ["status"],
+      "additionalProperties": true
+    },
+    "CleanupIssue": {
+      "description": "Something that the run had to clean up or record but could not.",
+      "type": "object",
+      "properties": {
+        "resource": {
+          "description": "`audit` means that the run could not be written to the operator's audit log. `commits` means that the agent's commits were not completely imported; `name` is the directory that keeps them. Accept other values, because later cores may add some.",
+          "anyOf": [{ "enum": ["container", "scratch", "audit", "commits"] }, { "type": "string" }]
+        },
+        "name": { "description": "The container, directory, or file.", "type": "string" },
+        "message": { "description": "What went wrong.", "type": "string" }
+      },
+      "required": ["resource", "name", "message"],
+      "additionalProperties": true
+    },
+    "NewRepositories": {
+      "description": "Git repositories that appeared during a Docker run in directories that the agent could write: `cwd`, `addDirs`, and `sandbox.mounts`. Review them: using Git in one, or staging it, runs commands from its configuration.",
+      "type": "object",
+      "properties": {
+        "paths": {
+          "description": "Host directories that gained a `.git` entry, or whose `.git` file named a Git directory that did not exist before.",
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "string" }
+        },
+        "complete": {
+          "description": "False when the list was cut or not every directory could be checked before and after the run. Then more repositories may be new, and those that existed in an unchecked directory were not protected from the agent, so review them too.",
+          "type": "boolean"
+        }
+      },
+      "required": ["paths", "complete"],
+      "additionalProperties": true
+    },
+    "ImportedCommits": {
+      "description": "A branch that now has the agent's commits.",
+      "type": "object",
+      "properties": {
+        "repository": { "description": "Top directory of the checkout.", "type": "string" },
+        "ref": { "description": "Full name, such as `refs/heads/main`. The agent chooses the names of new branches.", "type": "string" },
+        "commit": { "description": "The branch's commit, as a complete object name.", "type": "string" },
+        "newCommits": { "description": "Number of commits that were added.", "type": "integer", "minimum": 0 },
+        "previous": { "description": "Where the branch was before. Absent when the import created it.", "type": "string" }
+      },
+      "required": ["repository", "ref", "commit", "newCommits"],
+      "additionalProperties": true
+    },
+    "HeldCommits": {
+      "description": "A ref that was not applied. Its commits stay reachable in the repository.",
+      "type": "object",
+      "properties": {
+        "repository": { "description": "Top directory of the checkout.", "type": "string" },
+        "ref": { "description": "Full name that the agent used, `HEAD` for commits that are on no branch, or `stash@{<n>}` for an entry of its stash.", "type": "string" },
+        "commit": { "description": "Its commit, as a complete object name.", "type": "string" },
+        "keptAs": { "description": "Ref below `refs/hbridge/` that keeps the commits.", "type": "string" },
+        "reason": { "description": "Explanation for people.", "type": "string" }
+      },
+      "required": ["repository", "ref", "commit", "keptAs", "reason"],
+      "additionalProperties": true
+    },
+    "CommitReport": {
+      "description": "What became of the commits of a run with `allowCommits`. Their content is unreviewed, and the agent chooses branch names: escape them before showing them or passing them to a shell.",
+      "type": "object",
+      "properties": {
+        "imported": {
+          "description": "Branches that were fast-forwarded or created.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ImportedCommits" }
+        },
+        "held": {
+          "description": "Refs that the core did not apply.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/HeldCommits" }
+        }
+      },
+      "required": ["imported", "held"],
+      "additionalProperties": true
+    },
+    "RunResult": {
+      "description": "The outcome of a run, after its cleanup.",
+      "type": "object",
+      "properties": {
+        "harness": {
+          "description": "The provider that ran. A failed run returns the request's value even if it is not a `Harness`, or null if there was none."
+        },
+        "ok": {
+          "description": "Whether the run succeeded: true exactly when there is neither an `error` nor a cleanup issue.",
+          "type": "boolean"
+        },
+        "text": { "description": "The final answer. It may be empty, also after success.", "type": "string" },
+        "sessionId": { "description": "Session to pass as `resume`.", "type": "string" },
+        "structured": { "description": "The answer as JSON, when the request had a `schema`." },
+        "usage": { "$ref": "#/$defs/Usage" },
+        "error": { "description": "Why the execution failed.", "$ref": "#/$defs/RunError" },
+        "cleanupIssues": {
+          "description": "Cleanup that failed, independently of `error`.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/CleanupIssue" }
+        },
+        "newRepositories": {
+          "description": "Git repositories to review. They never change `ok`. Absent when nothing new was found and every directory was checked.",
+          "$ref": "#/$defs/NewRepositories"
+        },
+        "commits": {
+          "description": "Commits of the agent. Present when a run with `allowCommits` left something to import, also if it failed. Held commits do not change `ok`.",
+          "$ref": "#/$defs/CommitReport"
+        },
+        "exitCode": {
+          "description": "Exit code of the provider, or of a container that ended before the provider started. Null if the run was refused before that, or if a signal stopped it.",
+          "type": ["integer", "null"]
+        },
+        "signal": { "description": "Signal that stopped the provider, such as `SIGTERM`.", "type": ["string", "null"] },
+        "durationMs": { "description": "Milliseconds from the start of the run until its cleanup finished.", "type": "integer" },
+        "stderr": { "description": "The last 64 KiB of the provider's stderr.", "type": "string" }
+      },
+      "required": ["harness", "ok", "text", "exitCode", "signal", "durationMs", "stderr"],
+      "additionalProperties": true,
+      "oneOf": [
+        {
+          "properties": {
+            "ok": { "const": true },
+            "harness": { "$ref": "#/$defs/Harness" },
+            "error": false,
+            "cleanupIssues": false
+          }
+        },
+        {
+          "properties": { "ok": { "const": false } },
+          "anyOf": [{ "required": ["error"] }, { "required": ["cleanupIssues"] }]
+        }
+      ]
+    },
+    "Event": {
+      "description": "Progress of a run. Events that come from a provider carry its record in `raw`, whose format belongs to the provider and is not part of this contract. `hbridge run --format jsonl` prints events without `raw`, except in `unknown`, unless `--raw` is given.",
+      "oneOf": [
+        { "$ref": "#/$defs/StartEvent" },
+        { "$ref": "#/$defs/TextEvent" },
+        { "$ref": "#/$defs/ReasoningEvent" },
+        { "$ref": "#/$defs/ToolCallEvent" },
+        { "$ref": "#/$defs/ToolResultEvent" },
+        { "$ref": "#/$defs/UsageEvent" },
+        { "$ref": "#/$defs/RateLimitEvent" },
+        { "$ref": "#/$defs/ErrorEvent" },
+        { "$ref": "#/$defs/UnknownEvent" },
+        { "$ref": "#/$defs/DoneEvent" }
+      ]
+    },
+    "StartEvent": {
+      "description": "The provider started a session.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "start" },
+        "harness": { "$ref": "#/$defs/Harness" },
+        "sessionId": { "description": "Session to pass as `resume`.", "type": "string" },
+        "model": { "description": "The model, when it is known.", "type": "string" },
+        "auth": {
+          "description": "What pays for the run, when the provider reports it.",
+          "enum": ["subscription", "api-key"]
+        },
+        "raw": { "description": "The provider's record." }
+      },
+      "required": ["type", "harness"],
+      "additionalProperties": true
+    },
+    "TextEvent": {
+      "description": "A message of the agent.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "text" },
+        "text": { "description": "The whole message.", "type": "string" },
+        "raw": { "description": "The provider's record." }
+      },
+      "required": ["type", "text"],
+      "additionalProperties": true
+    },
+    "ReasoningEvent": {
+      "description": "Reasoning that the provider shows.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "reasoning" },
+        "text": { "description": "The reasoning.", "type": "string" },
+        "raw": { "description": "The provider's record." }
+      },
+      "required": ["type", "text"],
+      "additionalProperties": true
+    },
+    "ToolCallEvent": {
+      "description": "The agent calls a tool.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "tool_call" },
+        "id": { "description": "Identifies the call.", "type": "string" },
+        "name": { "description": "The tool.", "type": "string" },
+        "input": { "description": "The tool's input in its own format. Absent if the provider reported none." },
+        "raw": { "description": "The provider's record." }
+      },
+      "required": ["type", "id", "name"],
+      "additionalProperties": true
+    },
+    "ToolResultEvent": {
+      "description": "A tool call finished.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "tool_result" },
+        "id": { "description": "`id` of the call.", "type": "string" },
+        "output": { "description": "What the tool returned, as text.", "type": "string" },
+        "isError": { "description": "Whether the tool failed.", "type": "boolean" },
+        "raw": { "description": "The provider's record." }
+      },
+      "required": ["type", "id", "output", "isError"],
+      "additionalProperties": true
+    },
+    "UsageEvent": {
+      "description": "The provider reported its accounting.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "usage" },
+        "usage": { "$ref": "#/$defs/Usage" },
+        "raw": { "description": "The provider's record." }
+      },
+      "required": ["type", "usage"],
+      "additionalProperties": true
+    },
+    "RateLimitEvent": {
+      "description": "The provider reported the state of the quota.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "rate_limit" },
+        "info": { "$ref": "#/$defs/RateLimitInfo" },
+        "raw": { "description": "The provider's record." }
+      },
+      "required": ["type", "info"],
+      "additionalProperties": true
+    },
+    "ErrorEvent": {
+      "description": "A problem that the provider may still recover from. Only the final result tells whether the run failed.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "error" },
+        "error": { "$ref": "#/$defs/RunError" },
+        "raw": { "description": "The provider's record." }
+      },
+      "required": ["type", "error"],
+      "additionalProperties": true
+    },
+    "UnknownEvent": {
+      "description": "A provider record without a normalized form.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "unknown" },
+        "raw": { "description": "The provider's record, or the text of a line that is not a JSON object." }
+      },
+      "required": ["type", "raw"],
+      "additionalProperties": true
+    },
+    "DoneEvent": {
+      "description": "The run and its cleanup finished. It is always the last event and occurs once.",
+      "type": "object",
+      "properties": {
+        "type": { "const": "done" },
+        "result": { "$ref": "#/$defs/RunResult" }
+      },
+      "required": ["type", "result"],
+      "additionalProperties": true
+    },
+    "Id": {
+      "description": "Chosen by the client. Write an integer without a fraction or exponent, within 64 bits. The id of a run stays reserved until the connection closes.",
+      "type": ["string", "integer"]
+    },
+    "Request": {
+      "description": "A request. Unknown methods and parameters that the core cannot use are answered with an error response.",
+      "type": "object",
+      "properties": {
+        "version": { "description": "The protocol version.", "const": 1 },
+        "id": { "$ref": "#/$defs/Id" },
+        "method": { "description": "One of `Methods`.", "type": "string" },
+        "params": { "description": "The method's parameters. Defaults to `{}`.", "type": "object" }
+      },
+      "required": ["version", "id", "method"],
+      "additionalProperties": true,
+      "oneOf": [
+        {
+          "properties": {
+            "method": { "const": "run" },
+            "params": { "$ref": "#/$defs/Methods/properties/run/properties/params" }
+          },
+          "required": ["params"]
+        },
+        {
+          "properties": {
+            "method": { "const": "cancel" },
+            "params": { "$ref": "#/$defs/Methods/properties/cancel/properties/params" }
+          },
+          "required": ["params"]
+        },
+        {
+          "properties": {
+            "method": { "const": "doctor" },
+            "params": { "$ref": "#/$defs/Methods/properties/doctor/properties/params" }
+          }
+        },
+        {
+          "properties": {
+            "method": { "const": "worktree.add" },
+            "params": { "$ref": "#/$defs/Methods/properties/worktree.add/properties/params" }
+          },
+          "required": ["params"]
+        },
+        {
+          "properties": {
+            "method": { "const": "worktree.list" },
+            "params": { "$ref": "#/$defs/Methods/properties/worktree.list/properties/params" }
+          },
+          "required": ["params"]
+        },
+        {
+          "properties": {
+            "method": { "const": "worktree.remove" },
+            "params": { "$ref": "#/$defs/Methods/properties/worktree.remove/properties/params" }
+          },
+          "required": ["params"]
+        },
+        {
+          "properties": {
+            "method": { "const": "worktree.prune" },
+            "params": { "$ref": "#/$defs/Methods/properties/worktree.prune/properties/params" }
+          },
+          "required": ["params"]
+        },
+        {
+          "properties": {
+            "method": { "const": "docker.gc" },
+            "params": { "$ref": "#/$defs/Methods/properties/docker.gc/properties/params" }
+          }
+        },
+        {
+          "properties": {
+            "method": { "const": "config.load" },
+            "params": { "$ref": "#/$defs/Methods/properties/config.load/properties/params" }
+          }
+        },
+        {
+          "properties": {
+            "method": { "const": "config.resolve" },
+            "params": { "$ref": "#/$defs/Methods/properties/config.resolve/properties/params" }
+          },
+          "required": ["params"]
+        },
+        {
+          "properties": {
+            "method": { "const": "config.schema" },
+            "params": { "$ref": "#/$defs/Methods/properties/config.schema/properties/params" }
+          },
+          "required": ["params"]
+        },
+        {
+          "properties": {
+            "method": { "const": "protocol.info" },
+            "params": { "$ref": "#/$defs/Methods/properties/protocol.info/properties/params" }
+          }
+        }
+      ]
+    },
+    "Response": {
+      "description": "An answer. `run` is answered by event responses, the last of which carries `done`; every other method by one result or error response.",
+      "oneOf": [
+        { "$ref": "#/$defs/EventResponse" },
+        { "$ref": "#/$defs/ResultResponse" },
+        { "$ref": "#/$defs/ErrorResponse" }
+      ]
+    },
+    "EventResponse": {
+      "description": "An event of a run.",
+      "type": "object",
+      "properties": {
+        "version": { "description": "The protocol version.", "const": 1 },
+        "id": { "description": "The request's id.", "$ref": "#/$defs/Id" },
+        "event": { "$ref": "#/$defs/Event" }
+      },
+      "required": ["version", "id", "event"],
+      "additionalProperties": true
+    },
+    "ResultResponse": {
+      "description": "The result of a control method.",
+      "type": "object",
+      "properties": {
+        "version": { "description": "The protocol version.", "const": 1 },
+        "id": { "description": "The request's id.", "$ref": "#/$defs/Id" },
+        "result": { "description": "The method's `result` in `Methods`." }
+      },
+      "required": ["version", "id", "result"],
+      "additionalProperties": true
+    },
+    "ErrorResponse": {
+      "description": "The core could not fulfil the request.",
+      "type": "object",
+      "properties": {
+        "version": { "description": "The protocol version.", "const": 1 },
+        "id": {
+          "description": "The request's id as it was sent, even if it is not an `Id`, or null if it could not be read."
+        },
+        "error": { "$ref": "#/$defs/RequestError" }
+      },
+      "required": ["version", "id", "error"],
+      "additionalProperties": true
+    },
+    "RequestError": {
+      "description": "Why a request failed. Problems of a run are in its result instead.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "`protocol`: the record is not a valid request, or the id or number of runs is exhausted. `invalid_spec`: the method is unknown or failed. `agent`: the core failed internally during a run.",
+          "enum": ["protocol", "invalid_spec", "agent"]
+        },
+        "message": { "description": "Explanation for people; its text may change.", "type": "string" }
+      },
+      "required": ["kind", "message"],
+      "additionalProperties": true
+    },
+    "Methods": {
+      "description": "The parameters and result of each method; not a message by itself. For control methods the core checks less than this schema, for example it ignores options of the wrong type and uses its working directory when `repo` is missing. Send only what the schema allows.",
+      "type": "object",
+      "properties": {
+        "run": {
+          "description": "Runs a provider. Answered by events; `done` carries the result, also for an invalid `spec`.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "spec": { "$ref": "#/$defs/RunSpec" },
+                "stream": {
+                  "description": "`false` omits every event except `done`.",
+                  "type": "boolean",
+                  "default": true
+                }
+              },
+              "required": ["spec"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["params"],
+          "additionalProperties": true
+        },
+        "cancel": {
+          "description": "Stops a run, which then ends with an `aborted` error.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": { "runId": { "description": "`id` of the `run` request.", "$ref": "#/$defs/Id" } },
+              "required": ["runId"],
+              "additionalProperties": true
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "cancelled": {
+                  "description": "Whether the connection knows a run with this id. True also for a finished run.",
+                  "type": "boolean"
+                }
+              },
+              "required": ["cancelled"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "doctor": {
+          "description": "Checks installed providers and their logins.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "harnesses": {
+                  "description": "Providers to check. Defaults to all that the core knows, which may be more in later cores.",
+                  "type": "array",
+                  "items": { "$ref": "#/$defs/Harness" }
+                },
+                "sandbox": {
+                  "description": "Where to check, as in a RunSpec.",
+                  "$ref": "#/$defs/Sandbox",
+                  "default": { "kind": "docker" }
+                },
+                "cwd": { "description": "Selects the Docker home, as in a RunSpec.", "$ref": "#/$defs/Argument" }
+              },
+              "additionalProperties": true
+            },
+            "result": { "type": "array", "items": { "$ref": "#/$defs/HarnessReport" } }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "worktree.add": {
+          "description": "Creates a managed worktree, or returns the managed one that already has the branch.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "repo": { "description": "A directory in the repository.", "type": "string" },
+                "options": {
+                  "type": "object",
+                  "properties": {
+                    "branch": { "description": "Branch to check out or create. Defaults to a new unique one.", "type": "string" },
+                    "base": {
+                      "description": "Where a new branch starts.",
+                      "type": "string",
+                      "default": "HEAD"
+                    },
+                    "name": { "description": "Part of the generated branch name.", "type": "string", "default": "task" }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "required": ["repo"],
+              "additionalProperties": true
+            },
+            "result": { "$ref": "#/$defs/WorktreeInfo" }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "worktree.list": {
+          "description": "Lists every checkout of a repository.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "repo": { "description": "A directory in the repository.", "type": "string" }
+              },
+              "required": ["repo"],
+              "additionalProperties": true
+            },
+            "result": { "type": "array", "items": { "$ref": "#/$defs/WorktreeInfo" } }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "worktree.remove": {
+          "description": "Removes a managed worktree, never another checkout. Without `force`, it refuses uncommitted changes, submodules, and, with `deleteBranch`, unmerged commits.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "repo": { "description": "A directory in the repository.", "type": "string" },
+                "path": { "description": "The worktree's directory.", "type": "string" },
+                "options": {
+                  "type": "object",
+                  "properties": {
+                    "deleteBranch": { "description": "Also delete its branch.", "type": "boolean", "default": false },
+                    "force": { "description": "Discard work.", "type": "boolean", "default": false }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "required": ["repo", "path"],
+              "additionalProperties": true
+            },
+            "result": { "type": "null" }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "worktree.prune": {
+          "description": "Removes managed directories that are no longer worktrees. Returns their paths.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "repo": { "description": "A directory in the repository.", "type": "string" }
+              },
+              "required": ["repo"],
+              "additionalProperties": true
+            },
+            "result": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "docker.gc": {
+          "description": "Removes containers that interrupted runs left behind. Returns their names. If some cannot be removed, the error message ends with JSON: `removed` names and `failures`, each a `CleanupIssue`.",
+          "type": "object",
+          "properties": {
+            "params": { "type": "object", "additionalProperties": true },
+            "result": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "config.load": {
+          "description": "Reads and merges configuration files.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "paths": {
+                  "description": "Files from lowest to highest precedence. Defaults to the user's file, then `explicit`.",
+                  "type": "array",
+                  "items": { "type": "string" }
+                },
+                "required": {
+                  "description": "Those of the files that must exist. Others are skipped when they are missing.",
+                  "type": "array",
+                  "items": { "type": "string" },
+                  "default": []
+                },
+                "explicit": {
+                  "description": "File to add when `paths` is absent. Defaults to `LLMB_CONFIG` in the core's environment.",
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "config": { "$ref": "#/$defs/Config" },
+                "sources": {
+                  "description": "The files that were read.",
+                  "type": "array",
+                  "items": { "type": "string" }
+                }
+              },
+              "required": ["config", "sources"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "config.resolve": {
+          "description": "Combines the defaults, a profile, and overrides into a valid RunSpec. `env` is combined by variable; other fields are replaced.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "config": { "$ref": "#/$defs/Config" },
+                "profile": { "description": "Name of a profile.", "type": "string" },
+                "overrides": {
+                  "description": "RunSpec fields, including `prompt`. As in a profile, `schema` may also be a filename or JSON text.",
+                  "type": "object"
+                }
+              },
+              "required": ["config", "overrides"],
+              "additionalProperties": true
+            },
+            "result": { "$ref": "#/$defs/RunSpec" }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "config.schema": {
+          "description": "Reads a JSON Schema for `schema` in a RunSpec.",
+          "type": "object",
+          "properties": {
+            "params": {
+              "type": "object",
+              "properties": {
+                "source": { "description": "A filename, or the schema itself as JSON text.", "type": "string" }
+              },
+              "required": ["source"],
+              "additionalProperties": true
+            },
+            "result": { "type": "object" }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        },
+        "protocol.info": {
+          "description": "Describes the core.",
+          "type": "object",
+          "properties": {
+            "params": { "type": "object", "additionalProperties": true },
+            "result": {
+              "type": "object",
+              "properties": {
+                "version": { "description": "The protocol version.", "const": 1 },
+                "coreVersion": { "description": "The release of the core.", "type": "string" },
+                "methods": {
+                  "description": "Every method that the core supports.",
+                  "type": "array",
+                  "items": { "type": "string" }
+                }
+              },
+              "required": ["version", "coreVersion", "methods"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["params", "result"],
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "HarnessReport": {
+      "description": "Diagnostics of one provider.",
+      "type": "object",
+      "properties": {
+        "harness": { "$ref": "#/$defs/Harness" },
+        "bin": { "description": "The executable on the host, or `docker:` and the image.", "type": "string" },
+        "home": { "description": "The Docker home that was checked. Absent on the host.", "type": "string" },
+        "installed": { "description": "Whether the provider answered `--version`.", "type": "boolean" },
+        "version": { "description": "The provider's version.", "type": "string" },
+        "loggedIn": {
+          "description": "Whether the provider has a login, also one that would bill an API key.",
+          "type": "boolean"
+        },
+        "authDetail": { "description": "The provider's own login status.", "type": "string" },
+        "missingFlags": {
+          "description": "Flags that the core uses and the installed version lacks.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "unverifiedCapabilities": {
+          "description": "Commands whose flags could not be checked.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "problems": {
+          "description": "Explanations for people. Empty when everything is in order.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      },
+      "required": ["harness", "bin", "installed", "missingFlags", "problems"],
+      "additionalProperties": true
+    },
+    "WorktreeInfo": {
+      "description": "A checkout of a repository.",
+      "type": "object",
+      "properties": {
+        "path": { "description": "Its directory.", "type": "string" },
+        "branch": { "description": "Its branch. Absent when `HEAD` is detached.", "type": "string" },
+        "head": { "description": "Its commit. Absent for a bare repository, which Git lists too.", "type": "string" },
+        "managed": { "description": "Whether the core created it and may remove it.", "type": "boolean" }
+      },
+      "required": ["path", "managed"],
+      "additionalProperties": true
+    },
+    "Config": {
+      "description": "Merged configuration files, with absolute paths.",
+      "type": "object",
+      "properties": {
+        "defaults": { "description": "Applied to every run.", "$ref": "#/$defs/Profile" },
+        "profiles": {
+          "description": "Named profiles, applied over the defaults.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/Profile" }
+        }
+      },
+      "required": ["defaults", "profiles"],
+      "additionalProperties": true
+    },
+    "Profile": {
+      "description": "Any fields of a RunSpec except `prompt`, and a description. A profile may contain both `resume` and `ephemeral`, because an override can replace one of them.",
+      "type": "object",
+      "properties": {
+        "description": { "description": "Shown by `hbridge profiles`.", "type": "string" },
+        "harness": { "$ref": "#/$defs/RunSpec/properties/harness" },
+        "model": { "$ref": "#/$defs/RunSpec/properties/model" },
+        "effort": { "$ref": "#/$defs/RunSpec/properties/effort" },
+        "cwd": { "$ref": "#/$defs/RunSpec/properties/cwd" },
+        "addDirs": { "$ref": "#/$defs/RunSpec/properties/addDirs" },
+        "images": { "$ref": "#/$defs/RunSpec/properties/images" },
+        "permission": { "$ref": "#/$defs/RunSpec/properties/permission" },
+        "systemPrompt": { "$ref": "#/$defs/RunSpec/properties/systemPrompt" },
+        "resume": { "$ref": "#/$defs/RunSpec/properties/resume" },
+        "schema": {
+          "description": "As in a RunSpec, or a filename relative to the configuration file, or the schema as JSON text.",
+          "type": ["object", "string"]
+        },
+        "ephemeral": { "$ref": "#/$defs/RunSpec/properties/ephemeral" },
+        "timeoutMs": { "$ref": "#/$defs/RunSpec/properties/timeoutMs" },
+        "eventBufferBytes": { "$ref": "#/$defs/RunSpec/properties/eventBufferBytes" },
+        "maxRecordBytes": { "$ref": "#/$defs/RunSpec/properties/maxRecordBytes" },
+        "env": { "$ref": "#/$defs/RunSpec/properties/env" },
+        "allowApiKeys": { "$ref": "#/$defs/RunSpec/properties/allowApiKeys" },
+        "requireSubscription": { "$ref": "#/$defs/RunSpec/properties/requireSubscription" },
+        "extraArgs": { "$ref": "#/$defs/RunSpec/properties/extraArgs" },
+        "bin": { "$ref": "#/$defs/RunSpec/properties/bin" },
+        "sandbox": { "$ref": "#/$defs/RunSpec/properties/sandbox" },
+        "label": { "$ref": "#/$defs/RunSpec/properties/label" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

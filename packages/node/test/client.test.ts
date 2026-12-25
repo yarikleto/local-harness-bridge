@@ -95,12 +95,24 @@ test('invalid protocol and oversized native envelopes fail with bounded cancella
   }
 });
 
-test('unread event overflow cancels execution and reserves its final error event', async () => {
+test('a consumer that falls behind cancels execution and still receives the final error event', async () => {
   const job = client('flood').run({ ...spec, eventBufferBytes: 150 });
+  const iterator = job[Symbol.asyncIterator]();
   assert.equal((await job.result).error?.kind, 'event_overflow');
-  const events = await collect(job);
+  const events = [];
+  for (let next = await iterator.next(); !next.done; next = await iterator.next()) events.push(next.value);
   assert.equal(events.at(-2)?.type, 'error');
   assert.equal(events.at(-1)?.type, 'done');
+});
+
+test('awaiting only the result succeeds however many events went unread', async () => {
+  const job = client('flood-finish').run({ ...spec, eventBufferBytes: 150 });
+  assert.equal((await job.result).ok, true);
+  const events = await collect(job);
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ['error', 'done'],
+  );
 });
 
 test('control requests return typed values and native errors', async () => {
@@ -169,7 +181,16 @@ test('typed control helpers send native methods and preserve public error classe
     method: string;
     params: Record<string, unknown>;
   };
-  assert.deepEqual(reports, { method: 'doctor', params: { harnesses: ['codex'], sandbox: false } });
+  // Runs without a `cwd` use the current directory, so the diagnostics must look at the same project.
+  assert.deepEqual(reports, {
+    method: 'doctor',
+    params: { harnesses: ['codex'], sandbox: false, cwd: process.cwd() },
+  });
+  const project = (await native.doctorDocker({ kind: 'docker' }, ['claude'], '/tmp/project')) as unknown;
+  assert.deepEqual(project, {
+    method: 'doctor',
+    params: { harnesses: ['claude'], sandbox: { kind: 'docker' }, cwd: '/tmp/project' },
+  });
   const added = (await native.createWorktree('/tmp/repo', { branch: 'feature' })) as unknown as {
     method: string;
     params: Record<string, unknown>;

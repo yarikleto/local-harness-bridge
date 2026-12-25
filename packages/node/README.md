@@ -25,6 +25,8 @@ if (!isSuccessfulResult(result)) console.error(result.error, result.cleanupIssue
 
 Omitting `sandbox` uses the core's Docker default. Set `sandbox: false` for explicit host execution. `RunSpec.bin` names a provider executable; `createClient({ bin })` names the bridge core executable.
 
+Provider logins and sessions live in a Docker home. Each project has its own by default, chosen from `cwd`, which defaults to `process.cwd()`: run `hbridge docker login claude` in the project's directory once. All worktrees of a Git repository share a home. Name one with `sandbox: { kind: 'docker', home: 'default' }` to reuse the login that every project shared in earlier versions. Always name one when workspaces are temporary, because each new path would need its own login, and use one home per client in a service. `doctor()` checks the home of the current directory, and `doctor(undefined, undefined, cwd)` that of another project. See [homes](https://github.com/yarikleto/harness-bridge/blob/main/docs/REFERENCE.md#homes).
+
 ```js
 import { runToCompletion, createPool } from 'harness-bridge';
 
@@ -40,7 +42,13 @@ job.abort();
 await job.result;
 ```
 
-`runToCompletion()` requests result-only execution without retaining streaming events. Streaming runs use a bounded replay buffer (8 MiB by default, configurable with `eventBufferBytes`). Iterate over the events while a long run is active. `job.abort()` and `RunSpec.signal` send cancellation to the core, which owns provider and resource cleanup. Pools copy JSON input at submission and cancel queued jobs before spawning a core process.
+`runToCompletion()` requests result-only execution without retaining streaming events. Streaming runs use a bounded replay buffer (8 MiB by default, configurable with `eventBufferBytes`). Iterate over the events while a long run is active: a reader that falls behind the buffer cancels the run. If you never iterate, only the replay is lost. `job.abort()` and `RunSpec.signal` send cancellation to the core, which owns provider and resource cleanup. Pools copy JSON input at submission and cancel queued jobs before spawning a core process.
+
+Runs stop after 60 minutes, and containers get 4 GB of memory and 2 CPUs. Change these [limits](https://github.com/yarikleto/harness-bridge/blob/main/docs/REFERENCE.md#time-memory-and-cpu) with `timeoutMs`, `sandbox.memory`, and `sandbox.cpus`.
+
+After a Docker run with `edit` or `full` permission, `result.newRepositories` lists Git repositories to review before you use Git in them. With `sandbox.allowCommits`, `result.commits` lists the agent's commits that the core [imported or held back](https://github.com/yarikleto/harness-bridge/blob/main/docs/REFERENCE.md#commits).
+
+Set `label` on a run to name its client in the core's optional [audit log](https://github.com/yarikleto/harness-bridge/blob/main/docs/REFERENCE.md#audit-log).
 
 For configuration, worktrees, diagnostics, and other control operations, use the shared protocol directly:
 
@@ -67,7 +75,8 @@ Create the client once per application process. Each native worker serves one op
 cancellation or forced termination does not disrupt another worker. The native waiting queue defaults to
 32 operations and 8 MiB of UTF-8 request frames; exhausted limits fail the operation with an `agent` error.
 Workers retire after 128 operations or 30 idle seconds. Controls include queue waiting in their timeout;
-run execution timeouts begin in the core, so use an `AbortSignal` for an end-to-end deadline.
+run execution timeouts (`timeoutMs`) begin in the core, so use an `AbortSignal` for an
+end-to-end deadline.
 `close()` stops native admission, cancels active work, rejects waiting work, and awaits process exit.
 Per-operation processes remain the default. See [production deployment and benchmarking](https://github.com/yarikleto/harness-bridge/blob/main/docs/PRODUCTION.md).
 

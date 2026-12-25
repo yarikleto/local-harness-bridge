@@ -12,9 +12,9 @@ const EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 /// Bounds each metadata probe so an unresponsive mount cannot stall the run, matching the cwd check.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Validates the `images` value without touching the filesystem: an array of at most
+/// Reads the `images` value without touching the filesystem: an array of at most
 /// [`MAX_IMAGES`] strings, each naming a supported image format.
-pub fn validate_list(value: &Value) -> Result<(), String> {
+pub(crate) fn decode(value: &Value) -> Result<Vec<String>, String> {
     let items = value
         .as_array()
         .ok_or("images must be an array of strings")?;
@@ -24,18 +24,20 @@ pub fn validate_list(value: &Value) -> Result<(), String> {
             items.len()
         ));
     }
-    for item in items {
-        let path = item.as_str().ok_or("images must be an array of strings")?;
-        if path.contains('\0') {
-            return Err("arguments and env values cannot contain NUL bytes".into());
-        }
-        if !has_supported_extension(path) {
-            return Err(format!(
-                "image {path}: expected a .png, .jpg, .jpeg or .webp file"
-            ));
-        }
+    items.iter().map(decode_path).collect()
+}
+
+fn decode_path(item: &Value) -> Result<String, String> {
+    let path = item.as_str().ok_or("images must be an array of strings")?;
+    if path.contains('\0') {
+        return Err("arguments and env values cannot contain NUL bytes".into());
     }
-    Ok(())
+    if !has_supported_extension(path) {
+        return Err(format!(
+            "image {path}: expected a .png, .jpg, .jpeg or .webp file"
+        ));
+    }
+    Ok(path.to_owned())
 }
 
 fn has_supported_extension(path: &str) -> bool {

@@ -31,12 +31,70 @@ cargo test --manifest-path core/Cargo.toml --locked      # the core alone; no Ja
 Changes to permissions or container handling also need the Docker checks:
 
 ```bash
-docker build -t hbridge-test-provider -f core/tests/docker-fixture/Dockerfile .
+docker build -t hbridge-test-provider --build-arg AGENT_UID="$(id -u)" -f core/tests/docker-fixture/Dockerfile .
 HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider yarn test:docker
 ```
 
 Tests use recorded provider output. They need no credentials and consume no subscription quota.
 Update the docs and [CHANGELOG.md](CHANGELOG.md) when behavior changes.
+
+## Changing the protocol
+
+[`docs/protocol/v1.schema.json`](docs/protocol/v1.schema.json) is the contract between the core and every client. The
+core still validates requests with its own code, and the SDK has its own types; tests compare both with the schema.
+
+Version 1 stays compatible:
+
+- **Compatible:** new optional members of requests, responses, events, and results; new methods; and new accepted values
+  of request options, such as another `harness`. A client sees such a value in events and results only after it
+  requested it.
+- **Not compatible:** removing or renaming anything, changing a default or a meaning, and rejecting input that was
+  accepted before.
+
+1. Edit the schema first. Describe a new member briefly, with its unit, and put its limits and default into keywords.
+   Keep it out of `required`, unless its whole object is new. Add a new value to the `enum` of its option.
+2. Change the core. RunSpec and Docker options are decoded in `core/src/run_spec/decode.rs`. A new RunSpec field also
+   belongs in `Profile` in the schema.
+3. Change the public types in `packages/node/src/types.ts` or `controls.ts`, with their own documentation.
+4. Run `yarn generate:protocol` to update the tables in `docs/PROTOCOL.md` and the types in
+   `packages/node/test/generated/`. Do not edit those by hand. A new object needs a `<!-- schema:Name -->` and
+   `<!-- /schema -->` pair in the document.
+
+| Check | Fails when |
+| --- | --- |
+| `cargo test --manifest-path core/Cargo.toml --locked` | the core and the schema disagree about names, limits, defaults, or a request, or a test receives output that the schema does not describe |
+| `yarn typecheck` | an SDK type differs from the schema; the error names the type |
+| `yarn workspace harness-bridge test` | generated files are out of date |
+
+`core/tests/protocol.rs` lists the rules that JSON Schema cannot express, and `packages/node/test/protocol-types.ts` the
+places where the SDK deliberately differs. Extend those lists only for such cases. `yarn verify` includes every check
+except the Docker tests, which also validate results.
+
+## Adding a provider
+
+Everything that is specific to one coding agent is in one module, `core/src/providers/<name>.rs`, as a `Provider`:
+its executable, variables, login, options, command line, and records. Rules for every agent stay outside, such as
+when a subscription is required or what a failure means. `core/src/providers/unlisted.rs` is a complete small
+example, which tests run although no request can name it.
+
+1. **Core.** Add the name to `Harness` in [the protocol schema](#changing-the-protocol) and in `core/src/run_spec.rs`. The
+   compiler then asks for an entry in the registry in `core/src/providers.rs`, and that entry for every part of the
+   description. Some descriptions in the schema, such as those of `images`, `extraArgs`, and `bin`, name every provider.
+2. **Recordings.** Record the real CLI and sanitize the output as
+   [the fixture notes](core/tests/fixtures/providers/README.md) explain: a reply, a tool call, a resumed session,
+   structured output, and every error that the module recognizes. Test them in the module, like the other providers.
+3. **Images.** Install a pinned version in `core/docker/Dockerfile`, and set the state variable and create the
+   directory there; a unit test compares both with the module. Link the fake provider to the new executable in
+   `core/tests/docker-fixture/Dockerfile`, and teach `core/tests/fixtures/fake-provider.py` its status command and records.
+4. **Integration tests.** Extend the loops over `["claude", "codex"]`. Every container removes the keys and sets the
+   state variables of all providers, so update the shortened arguments in `core/tests/run_specs.rs`, add requests to
+   `core/tests/fixtures/run-specs.jsonl`, record with `HBRIDGE_RECORD=1`, and review the difference.
+5. **SDK and docs.** Add the name to `HARNESSES` in `packages/node/src/types.ts` and the variables to
+   `packages/node/src/env.ts`. Run `yarn generate:protocol`, which updates `docs/PROTOCOL.md` and
+   `packages/node/test/generated/protocol.ts` from the schema. Update `README.md`, `docs/REFERENCE.md`, and
+   `CHANGELOG.md`.
+
+Then run all checks above, including those for Docker, and try `hbridge doctor` with the real CLI.
 
 ## Releasing
 

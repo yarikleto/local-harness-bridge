@@ -6,8 +6,8 @@ export type Harness = (typeof HARNESSES)[number];
  * - read-only: may read files, may not edit or run mutating commands
  * - edit:      may edit files inside the workspace
  * - full:      no provider approvals or provider sandbox restrictions
- * Docker still contains full-permission runs. Explicit host runs use provider controls, not an independent OS boundary. Claude host read-only
- * can still execute Bash allowed by user settings; Docker mounts enforce filesystem access.
+ * In Docker, mounts enforce the level, so `edit` and `full` are the same there. Explicit host runs use provider
+ * controls, not an independent OS boundary: Claude host read-only can still execute Bash allowed by user settings.
  */
 export const PERMISSIONS = ['read-only', 'edit', 'full'] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -20,12 +20,13 @@ export interface RunSpec {
   prompt: string;
   model?: string;
   effort?: Effort;
+  /** Workspace; defaults to `process.cwd()` at submission. In Docker it also selects the default `home`. */
   cwd?: string;
   /** Extra directories the agent may access besides `cwd`. */
   addDirs?: string[];
   /**
    * Image files attached to the prompt: at most 10 `png`/`jpg`/`jpeg`/`webp` files of at most 20 MiB each,
-   * relative paths resolved against the core's working directory. Codex attaches them natively; Claude is
+   * relative paths resolved against `process.cwd()` at submission. Codex attaches them natively; Claude is
    * told their paths and opens them with its Read tool. Docker mounts each read-only.
    */
   images?: string[];
@@ -33,53 +34,88 @@ export interface RunSpec {
   permission?: Permission;
   /** Appended to the harness's own system prompt. */
   systemPrompt?: string;
-  /** Session id returned by an earlier run's `RunResult.sessionId`. */
+  /** Session id returned by an earlier run's `RunResult.sessionId`. In Docker, only the same `home` can resume it. */
   resume?: string;
   /** JSON Schema made of plain JSON data; snapshotted at submission. The parsed value lands in `RunResult.structured`. */
   schema?: Record<string, unknown>;
   /** Do not write the session to disk; the run cannot be resumed. */
   ephemeral?: boolean;
+  /**
+   * Milliseconds until the core stops the run, counted from when it starts executing. Defaults to 60 minutes, in
+   * Docker and on the host. `0` means no deadline.
+   */
   timeoutMs?: number;
-  /** Maximum unread event JSON UTF-8 bytes; defaults to 8 MiB. Positive safe integer. Ignored by result-only execution. */
+  /**
+   * Maximum unread event JSON UTF-8 bytes; defaults to 8 MiB. Positive safe integer. Ignored by result-only execution.
+   * A consumer that falls behind cancels the run. If nobody iterates, only replay is lost and the run continues.
+   */
   eventBufferBytes?: number;
   /** Maximum protocol record UTF-8 bytes (excluding delimiters), default 4 MiB. Oversize fails as agent error. */
   maxRecordBytes?: number;
-  /** Merged over the sanitized parent environment. */
+  /** Provider environment. Host runs merge it over the caller's variables, minus credentials; containers get only this. */
   env?: Record<string, string>;
   /** Pass provider API keys through to the child. Off by default so runs bill the subscription. */
   allowApiKeys?: boolean;
   /**
-   * Abort the run as soon as the harness reveals it is billing an API key instead of a subscription.
+   * Check the login before the run, and stop the run if the harness reveals that it is billing an API key.
    * Defaults to `!allowApiKeys`.
    */
   requireSubscription?: boolean;
-  /** Appended verbatim to the harness argv. */
+  /**
+   * Trusted arguments for the harness's command line. Never forward untrusted input. Claude rejects `--settings`,
+   * `--setting-sources`, and `--bare` while a subscription is required.
+   */
   extraArgs?: string[];
   /** Local binary path or name when sandbox is false; defaults to `$LLMB_<HARNESS>_BIN` or the harness name. */
   bin?: string;
   /** Docker by default. Supply options to customize the container, or false to explicitly run locally. */
   sandbox?: DockerSandbox | false;
+  /**
+   * Client or tenant this run belongs to, copied to the operator's audit log and never sent to the provider.
+   * 1 to 64 letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
+   */
+  label?: string;
   /** Retained live at submission; aborting this signal cancels the owned job. */
   signal?: AbortSignal;
 }
 
 export interface DockerSandbox {
   kind: 'docker';
-  /** Defaults to `llmb-agent`, built from docker/Dockerfile by `hbridge docker build`. */
+  /** Local image with the provider CLIs; never pulled. Defaults to `llmb-agent`, built by `hbridge docker build`. */
   image?: string;
   /**
-   * Name of the persistent volume holding the container user's home: logins, settings, session files.
-   * Runs sharing a home share logins and can resume each other's sessions. Defaults to `default`.
+   * Name of the persistent volume with provider logins and session files. Runs sharing a home share logins and can
+   * resume each other's sessions. Defaults to a home of the project that contains `cwd`: one per Git repository,
+   * including its worktrees, or one per directory outside Git. `default` is the home that every project shared in
+   * earlier versions. Set it explicitly for temporary workspaces, which would otherwise each need a login, and use one
+   * per client in a service.
    */
   home?: string;
-  /** `docker run --network` value; the agent needs some network to reach its model API. */
+  /**
+   * `docker run --network` value. Omitted, the agent reaches the public internet but not the host, private
+   * networks, or cloud metadata. Any explicit value, such as `bridge`, is used without those restrictions.
+   */
   network?: string;
+  /**
+   * IP addresses or CIDR ranges to block besides the defaults, which already include the addresses of the machine
+   * running the core. List what it cannot discover, such as a public address mapped by NAT or a remote Docker host.
+   * Port 53 of the configured DNS servers stays reachable. Rejected with an explicit `network`.
+   */
+  blockedNetworks?: string[];
+  /** CPU time limit in CPUs; may be fractional or exceed the machine's CPU count. Defaults to 2. `0` means no limit. */
   cpus?: number;
-  /** e.g. `4g`. */
+  /** Memory limit as a Docker size such as `512m`, with no swap beyond it. Defaults to `4g`. `'0'` means no limit. */
   memory?: string;
-  /** Extra host directories mounted read-write at the same path. */
+  /**
+   * Let the agent commit in the repositories of `cwd` and `addDirs`. It works on a private Git directory, and the core
+   * checks and imports the new commits after the run: it fast-forwards the checked-out branch, creates new branches,
+   * and holds everything else back. `RunResult.commits` lists the outcome. `.git` itself stays read-only either way.
+   * No effect with `read-only` permission. Off by default.
+   */
+  allowCommits?: boolean;
+  /** Extra host paths mounted read-write at the same path, whatever the `permission`. */
   mounts?: string[];
-  /** Extra `docker run` arguments, inserted before the image name. */
+  /** Trusted arguments for `docker create`, inserted before the image name. Never forward untrusted input. */
   dockerArgs?: string[];
 }
 
@@ -146,9 +182,56 @@ export type AgentEvent =
 
 /** A required resource cleanup failed; execution errors remain in RunResult.error. */
 export interface CleanupIssue {
-  resource: 'container' | 'scratch';
+  /**
+   * `audit` means that the finished run could not be written to the operator's audit log. `commits` means that the
+   * agent's commits were not completely imported; `name` is the directory that keeps them.
+   * Handle other values too, because later cores may add some.
+   */
+  resource: 'container' | 'scratch' | 'audit' | 'commits';
   name: string;
   message: string;
+}
+
+/** Repositories to review: using Git in one of them, or staging it, runs commands from its configuration. */
+export interface NewRepositories {
+  /** Host directories that gained a `.git` entry during the run, or whose `.git` file named a Git directory that did
+   * not exist before; at most 100. */
+  paths: string[];
+  /** False when the list was cut or not every directory could be checked. Then more repositories may be new, and those
+   * that existed in an unchecked directory were not protected from the agent, so review them too. */
+  complete: boolean;
+}
+
+/** A branch that now has the agent's commits. */
+export interface ImportedCommits {
+  /** Top directory of the checkout. */
+  repository: string;
+  /** Full name, such as `refs/heads/main`. The agent chooses the names of new branches. */
+  ref: string;
+  commit: string;
+  newCommits: number;
+  /** Where the branch was before. Absent when the import created it. */
+  previous?: string;
+}
+
+/** A ref that was not applied. Its commits stay reachable in the repository. */
+export interface HeldCommits {
+  /** Top directory of the checkout. */
+  repository: string;
+  /** Full name that the agent used, `HEAD` for commits that are on no branch, or `stash@{<n>}` for an entry of its
+   * stash. */
+  ref: string;
+  commit: string;
+  /** Ref below `refs/hbridge/` that keeps the commits. */
+  keptAs: string;
+  /** Text for people. */
+  reason: string;
+}
+
+/** What became of the commits of a run with `allowCommits`. Their content is unreviewed. */
+export interface CommitReport {
+  imported: ImportedCommits[];
+  held: HeldCommits[];
 }
 
 export interface RunResult {
@@ -163,6 +246,12 @@ export interface RunResult {
   /** Present only when required cleanup failed. Such a result has ok: false; error can
    * remain absent when execution succeeded. Publication follows bounded cleanup attempts. */
   cleanupIssues?: CleanupIssue[];
+  /** Git repositories that appeared during a Docker run in directories that the agent could write. Information only:
+   * it does not affect `ok`. Absent when nothing new was found and every directory was checked. */
+  newRepositories?: NewRepositories;
+  /** Present when a run with `allowCommits` left something to import, also if it failed or timed out. Held commits do
+   * not affect `ok`. */
+  commits?: CommitReport;
   exitCode: number | null;
   signal: string | null;
   durationMs: number;
