@@ -2,5 +2,5 @@
 
 ## How it was checked
 
-- [ ] `yarn verify` passes, or the checks that could not run are listed above
+- [ ] The checks in CONTRIBUTING.md pass, or those that could not run are listed above
 - [ ] Docs, protocol and changelog are updated if behavior or setup changed

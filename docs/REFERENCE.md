@@ -1,11 +1,11 @@
 # Local Harness Bridge reference
 
-[Back to README](../README.md) · [Connect a local application](LOCAL_APPS.md) · [Process protocol](PROTOCOL.md) · [Node.js SDK](../packages/node/README.md)
+[Back to README](../README.md) · [Connect a local application](LOCAL_APPS.md) · [Process protocol](PROTOCOL.md)
 
 ## Requirements
 
 The native `hbridge` core supports macOS and Linux and does not require Node.js or Rust at runtime.
-Building it requires Rust/Cargo. The Node.js SDK requires Node 22.18+; Yarn manages the JavaScript workspaces.
+Building it requires Rust/Cargo.
 Docker runs require a running Docker daemon and an agent image built with `hbridge docker build`.
 Explicit host runs require installed, authenticated Claude Code or Codex CLIs, which hbridge finds in `PATH` or through
 [`HBRIDGE_CLAUDE_BIN` and `HBRIDGE_CODEX_BIN`](#environment-variables).
@@ -62,18 +62,18 @@ final `done` while the output channel is usable. Broken or blocked output may be
 
 Normalized types are `start`, `text`, `reasoning`, `tool_call`, `tool_result`, `usage`, `rate_limit`,
 `error`, `unknown`, and `done`. Only `done.result` is authoritative: provider error events may be recovered retries.
-Raw provider records are preserved by the SDK and RPC; the CLI includes them with `--raw`.
+Raw provider records are preserved by RPC; the CLI includes them with `--raw`.
 
 Final results contain `harness`, `ok`, `text`, `exitCode`, `signal`, `durationMs`, and a bounded `stderr` tail;
 optional fields include `sessionId`, `structured`, `usage`, `error`, `cleanupIssues`, `newRepositories`, and `commits`.
 An execution error and required cleanup issues are independent. Cleanup failure makes `ok` false even if
-execution succeeded. `isSuccessfulResult()` narrows a clean successful result in Node.js.
+execution succeeded.
 Usage is provider-reported: Claude run totals and Codex resumed-session totals have different scopes.
 Missing usage and successful empty text are supported.
 
 Provider records have a 4 MiB UTF-8 byte limit (`maxRecordBytes`). Final accumulated results may be larger.
-Streaming delivery and Node replay use finite byte budgets; consume events promptly or use `runToCompletion()`.
-That method parses the entire provider stream with no retained progress events.
+Streaming delivery uses a finite byte budget (`eventBufferBytes`, 8 MiB by default): a reader that falls behind it cancels
+the run. Read events promptly, or ask for the final result only.
 
 ## Subscription policy and API opt-in
 
@@ -104,9 +104,8 @@ While a subscription is required, Claude rejects `extraArgs` settings/credential
 switches; Codex pins `model_provider="openai"`. A Claude init record indicating API billing stops the run.
 Never pass untrusted data to `extraArgs`, `dockerArgs`, environment or management methods.
 
-`hbridge doctor` and the SDK's `doctor()` check the [home](#homes) of the project in the current directory. In the SDK,
-pass another workspace as the third argument, or call `doctor(undefined, false)` to check host providers. Docker
-reports name the `home`. Diagnostics read login state freshly, check required CLI flags, and report missing flags
+`hbridge doctor` checks the [home](#homes) of the project in the current directory, and with `--local` the host's
+providers. Docker reports name the `home`. Diagnostics read login state freshly, check required CLI flags, and report missing flags
 separately from failed help probes. An API login may be logged in while being ineligible for subscription execution.
 It judges the login under the rules for runs, in the environment of a run without `env`. A setup token is therefore
 accepted if hbridge's own environment has it in `CLAUDE_CODE_OAUTH_TOKEN`.
@@ -186,8 +185,6 @@ servers for the next. To use MCP servers in Docker, pass them through trusted `e
 | In a Git repository | One for the repository, shared by all its worktrees and subdirectories |
 | Outside Git | One for that exact directory; its subdirectories have their own |
 | None, in the CLI or over RPC | `default` |
-
-The Node.js SDK fills in a missing `cwd` with the directory of your process, so its runs always belong to a project.
 
 The name combines the project's directory name with a hash of its path, such as `my-app-1a2b3c4d5e6f`, so a project that
 you move or rename gets a new home. A submodule, and a checkout whose Git directory was placed elsewhere, count as
@@ -471,8 +468,8 @@ workspace, or cannot read a workspace in a read-only run. Paths in `sandbox.moun
 
 ## Cancellation and cleanup
 
-`job.abort()` and `RunSpec.signal` send protocol cancellation. Closing a core RPC session or sending SIGINT, SIGTERM, or
-SIGHUP also cancels its owned runs. A closed terminal sends SIGHUP; start hbridge with `nohup` to let its runs go on
+SIGINT, SIGTERM, or SIGHUP cancels the runs of an hbridge process, and so does closing an RPC session. An interrupted
+`hbridge run` prints no result and exits with 130; over RPC, `cancel` stops one run and still returns its result. A closed terminal sends SIGHUP; start hbridge with `nohup` to let its runs go on
 without the terminal. Results are published after required cleanup. Host process groups and observed
 escaped descendants are terminated; failed process inspection appears in the stderr diagnostics.
 hbridge inspects the processes of host runs every second, so a child that is started and orphaned between two
@@ -483,7 +480,7 @@ to settle before removing the reserved container name; removals/probes retry wit
 three attempts, and a removal the daemon has already started is awaited within that budget. Scratch cleanup has a
 5-second budget. With `allowCommits`, importing commits adds up to 60 seconds, and removing its container and its files
 up to 20 and 5 seconds. A slow daemon can therefore delay the final result.
-The Node SDK allows 120 seconds for cancellation/transport shutdown by default.
+Allow 120 seconds for it before you force hbridge to stop.
 SIGKILL cannot run cleanup, but the container notices and stops within a few seconds. `hbridge docker gc` collects
 containers left behind by other failures, such as a daemon restart.
 
@@ -491,7 +488,7 @@ containers left behind by other failures, such as a daemon restart.
 
 The audit log shows which of your applications ran what, and how many tokens it used. Start hbridge with
 `HBRIDGE_AUDIT_LOG` set to an absolute path to record every run in that file, whether it came from the
-CLI, RPC, or an SDK. The setting belongs to whoever starts the hbridge process. There is no RunSpec field, RPC parameter,
+CLI or RPC. The setting belongs to whoever starts the hbridge process. There is no RunSpec field, RPC parameter,
 or configuration key for it, because callers choose those, and RPC runs do not read configuration files. An empty value
 is an error, not a way to turn the log off.
 
@@ -550,47 +547,6 @@ managed ones. Removal always refuses unmanaged worktrees. Without `--force`, it 
 submodules, and requested deletion of unmerged branches. Pruning unlinks symlinks rather than following them and refuses
 ambiguous ownership or symlinked managed roots.
 
-## Library
-
-Install the SDK from `packages/node` and the native core separately. Use `createClient({bin})`, `HBRIDGE_BIN`, or
-`hbridge` on PATH. The package does not include the CLI.
-`RunSpec.bin` selects a local provider executable; client `bin` selects the bridge core.
-
-Public APIs include `run`, `runToCompletion`, `createPool`, `createClient`, result/event types,
-`doctor`/`doctorDocker`, configuration helpers, worktree helpers, and Docker orphan collection.
-The [SDK definitions](../packages/node/src/types.ts) and [protocol](PROTOCOL.md) document the two boundaries.
-
-An AgentRun supports one event iterator. Iterator return discards replay storage without aborting execution.
-Late iteration replays stored events within the 8 MiB default `eventBufferBytes` budget. A consumer that falls behind
-that budget cancels the run. If nobody is iterating, the run continues and only replay is lost: a later iterator
-receives an `event_overflow` error followed by `done`. Pools limit total and per-provider concurrency,
-snapshot queued inputs, and cancel queued jobs before spawning a core process. Relative paths use the caller's
-submission directory; config-file paths use that file's directory.
-
-`ClientOptions.corePool` enables reusable native workers with bounded concurrency and waiting count/bytes.
-`client.close()` cancels owned native operations and awaits process exit. `pool.runToCompletion()` schedules
-result-only execution without progress retention.
-
-### Reusable workers
-
-By default each operation starts its own `hbridge` process. With `corePool`, workers serve one operation at a time and
-stay available for later ones from the same directory:
-
-| `corePool` option | Default | Meaning |
-| --- | --- | --- |
-| `concurrency` | Required | Most `hbridge` processes at a time, including those that are exiting |
-| `maxQueued` | 32 | Most waiting operations; `0` rejects an operation when no worker is free |
-| `maxQueuedBytes` | 8 MiB | Most UTF-8 bytes of waiting requests |
-| `idleTimeoutMs` | 30 seconds | Time until an unused worker exits |
-
-A worker also exits after 128 operations or a transport failure. An operation over a queue limit fails with an `agent`
-error that names the limit. `timeoutMs` of a run does not include waiting; use an `AbortSignal` to limit both. Failed
-operations are not retried, because repeating a run could repeat its edits. Call `client.close()` before your
-application exits.
-
-`node scripts/benchmark-core-pool.mjs isolated 500` and `pooled 500` compare the two modes, after `yarn build:release`
-and `yarn build:node`. They start no provider and use no quota.
-
 ## Configuration
 
 Profiles come from `~/.config/hbridge/config.json` (`$XDG_CONFIG_HOME`) and an optional explicit `--config` or
@@ -598,8 +554,8 @@ Profiles come from `~/.config/hbridge/config.json` (`$XDG_CONFIG_HOME`) and an o
 Defaults, selected profile, and caller overrides layer in that order; `env` maps merge by key, and other values,
 including all of `sandbox`, replace earlier ones. The CLI flags for Docker options change only their own option.
 
-`hbridge run` applies these files. RPC runs and the SDK do not, unless the application combines them itself with
-`config.load` and `config.resolve`, or `loadConfig()` and `resolveSpec()`.
+`hbridge run` applies these files, except with `--spec`. RPC runs do not, unless the application combines them itself with
+`config.load` and `config.resolve`.
 
 ```json
 {
@@ -620,7 +576,6 @@ Complete runs require a provider and nonempty prompt and reject simultaneous res
 
 | Variable | Meaning |
 | --- | --- |
-| `HBRIDGE_BIN` | The `hbridge` executable that the Node.js SDK starts |
 | `HBRIDGE_AUDIT_LOG` | Absolute path of the [audit log](#audit-log) |
 | `HBRIDGE_CONFIG` | Configuration file to use when `--config` is absent |
 | `HBRIDGE_CLAUDE_BIN`, `HBRIDGE_CODEX_BIN` | Provider executables for host runs without `RunSpec.bin` |
@@ -633,18 +588,16 @@ hbridge calls the `docker` command with its own environment, so variables such a
 ## Development
 
 ```bash
-cargo test --manifest-path core/Cargo.toml --locked  # independent core
-
-yarn install --immutable
-yarn verify                                       # entire monorepo
-yarn test:docker                                  # optional Docker fixture image
+cargo test --manifest-path core/Cargo.toml --locked
 ```
+
+[Contributing](../CONTRIBUTING.md#checks) lists the other checks.
 
 Recorded fixtures under `core/tests/fixtures/providers` cover Claude 2.1.296 and Codex 0.162.0.
 Read [their sanitization notes](../core/tests/fixtures/providers/README.md) before adding recordings.
 Tests use local fixtures and consume no provider quota. Native process lifecycle checks require process inspection;
-Express tests require a localhost listener. Docker tests require the credential-free fixture image described
-in `core/tests/docker-fixture/Dockerfile`. CI checks macOS/Linux Rust builds and Node 22.18/24 SDK consumers.
+Docker tests require the credential-free fixture image described in `core/tests/docker-fixture/Dockerfile`. CI builds and
+tests on macOS and Linux.
 
 ## Limitations
 

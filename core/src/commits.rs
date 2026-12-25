@@ -51,7 +51,7 @@ struct TransferLimits {
 }
 
 /// For all checkouts of a run together. Removing the containers of the agent and of the export may take 20 seconds
-/// each, and all of it has to fit into the 120 seconds that SDKs allow for shutdown.
+/// each, and all of it has to fit into the 120 seconds that applications should allow for shutdown.
 const RUN_LIMITS: TransferLimits = TransferLimits {
     time: Duration::from_secs(60),
     bytes: 1 << 30,

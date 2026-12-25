@@ -5,10 +5,9 @@
 [![CI](https://github.com/yarikleto/local-harness-bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yarikleto/local-harness-bridge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-b7410e.svg)
-![Node.js 22.18+](https://img.shields.io/badge/node-22.18%2B-3c873a.svg)
 ![macOS and Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg)
 
-[Install](#install) · [Quick start](#quick-start) · [Node.js](#nodejs) · [Other languages](#other-languages) · [Documentation](#documentation)
+[Requirements](#requirements) · [Install](#install) · [Quick start](#quick-start) · [Use it in your app](#use-it-in-your-app) · [Documentation](#documentation)
 
 </div>
 
@@ -16,7 +15,8 @@ Local Harness Bridge gives the scripts and applications on your own machine acce
 subscription you already pay for. The agents run isolated from the rest of your machine, and both take the same request
 and return the same events and result.
 
-It is a single native executable, `hbridge`, with a typed Node.js SDK and a JSONL protocol for every other language.
+It is a single native executable, `hbridge`. Your app starts it, sends a request as JSON, and reads the result as JSON, so
+it works with every language and needs no library.
 
 ## Why it exists
 
@@ -66,12 +66,22 @@ See [acceptable use](docs/REFERENCE.md#acceptable-use) for links to the rules.
 
 If you only want to talk to an agent in the terminal, you do not need this project: use Claude Code or Codex directly.
 
+## Requirements
+
+| You need | Why |
+| --- | --- |
+| macOS or Linux | Windows is not supported |
+| [Docker](https://docs.docker.com/get-started/get-docker/), running and usable without `sudo` | Agents run in containers |
+| About 1.5 GB of disk space | The Docker image with Claude Code and Codex |
+| Up to 4 GB of memory and 2 CPUs for each running agent | The default limits, which you can [change](docs/REFERENCE.md#time-memory-and-cpu) |
+| A Claude or ChatGPT subscription | Agents use it instead of an API key |
+| [Rust](https://rustup.rs) 1.85 or newer | Only to build `hbridge`, until there are published releases |
+
+You do not need to install Claude Code, Codex, or Node.js: the image contains everything that the agents need.
+
 ## Install
 
-You need macOS or Linux, a running Docker daemon, and a Claude or ChatGPT subscription.
-
-There are no published releases yet, so build `hbridge` from a checkout. You need access to the repository and a
-[Rust toolchain](https://rustup.rs) (1.85 or newer):
+There are no published releases yet, so build `hbridge` from a checkout, for which you need access to the repository:
 
 ```bash
 git clone https://github.com/yarikleto/local-harness-bridge
@@ -79,10 +89,7 @@ cd local-harness-bridge
 cargo install --path core --locked
 ```
 
-This installs `hbridge` into `~/.cargo/bin`. It needs neither Rust nor Node.js at runtime.
-
-To call agents from a Node.js application, follow [Connect a local application](docs/LOCAL_APPS.md) instead. It covers
-this step too.
+This installs `hbridge` into `~/.cargo/bin`.
 
 ## Quick start
 
@@ -139,57 +146,36 @@ Without `-f`, `run` streams one JSON event per line. The last event, `done`, car
 `--local` runs the agent directly on your machine instead. The provider's own controls are then the only protection,
 so read [how permissions differ on the host](docs/REFERENCE.md#permission-levels) first.
 
-## Node.js
+## Use it in your app
 
-> [!NOTE]
-> The SDK is not on npm yet, so `npm install local-harness-bridge` fails. The
-> [local application guide](docs/LOCAL_APPS.md) shows how to build and install it, with a complete app to copy.
+Start `hbridge` from your code, write the request to its standard input, and read the result from its output. In Python:
 
-The SDK starts the `hbridge` program, which must be installed on the same machine. It finds it through
-`createClient({ bin })`, then `HBRIDGE_BIN`, then your `PATH`.
+```python
+import json, subprocess
 
-```ts
-import { createClient, isSuccessfulResult } from 'local-harness-bridge';
-
-const bridge = createClient();
-const job = bridge.run({
-  harness: 'codex',
-  prompt: 'Review this repository and suggest improvements',
-  cwd: process.cwd(),
-  permission: 'read-only',
-  timeoutMs: 5 * 60_000,
-});
-
-for await (const event of job) {
-  if (event.type === 'text') process.stdout.write(event.text);
-}
-
-const result = await job.result;
-if (!isSuccessfulResult(result)) console.error(result.error ?? result.cleanupIssues);
+request = {"harness": "claude", "prompt": "Summarize this project", "cwd": "/path/to/project"}
+output = subprocess.run(
+    ["hbridge", "run", "-f", "json", "--spec", "-"],
+    input=json.dumps(request), stdout=subprocess.PIPE, text=True,
+).stdout
+result = json.loads(output)
+print(result["text"] if result["ok"] else result.get("error"))
 ```
 
-Use `runToCompletion()` when you only need the final result, `createPool()` to limit concurrency, and `job.abort()` or
-an `AbortSignal` to cancel. The [examples](examples/node) include a streaming script and a local Express app.
+[Connect a local application](docs/LOCAL_APPS.md) has complete functions for Node.js and Python, and shows how to stream
+the answer, stop an agent, get structured output, and continue a conversation. The [examples](examples) are small local
+servers in Node.js, Python, and Go that you can start and copy from.
 
-## Other languages
-
-Start `hbridge rpc` as a subprocess and exchange one JSON object per line:
-
-```json
-{"version":1,"id":"review","method":"run","params":{"stream":true,"spec":{"harness":"codex","prompt":"Review this repository","cwd":"/workspace"}}}
-```
-
-The [protocol](docs/PROTOCOL.md) documents every message and includes a complete Python client that uses only the
-standard library. `hbridge protocol schema` prints a [JSON Schema](docs/protocol/v1.schema.json) of the messages, for
-example to generate types.
+An app that sends many requests can keep one `hbridge rpc` process open instead. The [protocol](docs/PROTOCOL.md) documents
+every message, and `hbridge protocol schema` prints a [JSON Schema](docs/protocol/v1.schema.json) of them, for example to
+generate types.
 
 ## How it works
 
 ```mermaid
 flowchart LR
   cli[Command line] --> core
-  node[Your Node.js app] -- SDK --> core
-  other[Your app in any language] -- JSONL --> core
+  app[Your app in any language] -- JSON --> core
   core["hbridge<br/>validation, permissions,<br/>billing checks, cleanup"] --> docker
   subgraph docker [Fresh Docker container]
     claude[Claude Code]
@@ -197,16 +183,16 @@ flowchart LR
   end
 ```
 
-All execution policy lives in the Rust core, so every integration gets the same rules.
+All execution policy lives in the Rust core, so every app gets the same rules.
 
 ## Documentation
 
 | Guide | What it covers |
 | --- | --- |
-| [Connect a local application](docs/LOCAL_APPS.md) | From an empty project to a working local app, step by step |
+| [Connect a local application](docs/LOCAL_APPS.md) | Call an agent from your code, with examples for Node.js and Python |
+| [Examples](examples/README.md) | A local server that streams answers, in Node.js, Python, and Go |
 | [Reference](docs/REFERENCE.md) | Every option, exit codes, events, acceptable use, configuration profiles |
-| [Protocol](docs/PROTOCOL.md) | The JSONL contract for SDK authors |
-| [Node.js SDK](packages/node/README.md) | Client options, pools, errors |
+| [Protocol](docs/PROTOCOL.md) | Every field of requests, events, and results, and the `hbridge rpc` connection |
 | [Changelog](CHANGELOG.md) | What changed in each version |
 
 ## Limitations

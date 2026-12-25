@@ -1,5 +1,6 @@
 node_modules/
 dist/
+__pycache__/
 
 # Local credentials and machine-specific settings
 .env
@@ -51,10 +52,5 @@ Thumbs.db
 *.swo
 *~
 
-# Rust and Yarn build artifacts
+# Rust build artifacts
 core/target/
-.yarn/*
-!.yarn/patches
-!.yarn/plugins
-!.yarn/releases
-!.yarn/versions

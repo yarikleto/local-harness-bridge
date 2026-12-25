@@ -8,7 +8,3 @@ updates:
     directory: /core
     schedule: { interval: monthly }
     groups: { cargo: { patterns: ['*'], update-types: [minor, patch] } }
-  - package-ecosystem: npm
-    directory: /
-    schedule: { interval: monthly }
-    groups: { npm: { patterns: ['*'], update-types: [minor, patch] } }

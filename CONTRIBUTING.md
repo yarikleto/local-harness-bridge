@@ -4,19 +4,19 @@ Bug reports and focused pull requests are welcome. Open an issue before starting
 
 ## Setup
 
-You need a [Rust toolchain](https://rustup.rs), Node.js 22.18+, and Yarn through [Corepack](https://yarnpkg.com/corepack).
+You need a [Rust toolchain](https://rustup.rs). The scripts and the test of the examples also need Node.js 22 or newer,
+without any packages. The examples need Python 3.9 and Go 1.22 or newer.
 
 ```bash
-yarn install --immutable
-yarn build
+cargo build --manifest-path core/Cargo.toml
 ```
 
 | Directory | Contents |
 | --- | --- |
 | `core/` | Rust library and the `hbridge` executable |
-| `packages/node/` | `local-harness-bridge` Node.js SDK |
-| `examples/node/` | Runnable examples that use the public SDK |
 | `docs/` | Local application guide, reference, and protocol |
+| `examples/` | The same local server in Node.js, Python, and Go, with a shared test |
+| `scripts/` | Generated protocol tables and the version check |
 
 [AGENTS.md](AGENTS.md) describes the architecture boundaries and code conventions. They apply to everyone,
 not only to coding agents.
@@ -24,15 +24,19 @@ not only to coding agents.
 ## Checks
 
 ```bash
-yarn verify                                              # everything except Docker
-cargo test --manifest-path core/Cargo.toml --locked      # the core alone; no JavaScript tooling needed
+cargo fmt --manifest-path core/Cargo.toml --check
+cargo clippy --manifest-path core/Cargo.toml --locked --all-targets -- -D warnings
+cargo test --manifest-path core/Cargo.toml --locked
+node scripts/generate-protocol.mjs --check
+node examples/test.mjs      # after `cargo build --manifest-path core/Cargo.toml`
 ```
 
 Changes to permissions or container handling also need the Docker checks:
 
 ```bash
 docker build -t hbridge-test-provider --build-arg AGENT_UID="$(id -u)" -f core/tests/docker-fixture/Dockerfile .
-HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider yarn test:docker
+HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider \
+  cargo test --manifest-path core/Cargo.toml --locked --test docker -- --ignored
 ```
 
 Tests use recorded provider output. They need no credentials and consume no subscription quota.
@@ -40,14 +44,14 @@ Update the docs and [CHANGELOG.md](CHANGELOG.md) when behavior changes.
 
 ## Specifying a large change
 
-For a change to the protocol, public API, permissions, billing, or run lifecycle, or a feature that spans the core and an
-SDK, agree on one page in the issue or pull request before writing code:
+For a change to the protocol, public API, permissions, billing, or run lifecycle, agree on one page in the issue
+or pull request before writing code:
 
 - **Problem:** who needs this and what they cannot do today. Split a change that solves several problems.
 - **Contract changes:** what is added, modified, and removed in `docs/PROTOCOL.md` and `docs/REFERENCE.md`, for every
   provider. Mark breaking changes and describe the migration. State behavior that a user can observe.
 - **Scenarios:** "when … then …" cases, including invalid input, cancellation, timeout, and Docker failure.
-- **Compatibility:** what an older SDK or core does when it meets the new behavior.
+- **Compatibility:** what an older app or core does when it meets the new behavior.
 - **Decisions:** the alternatives, why they lost, and known risks.
 - **Out of scope:** what the change deliberately leaves out.
 
@@ -57,7 +61,7 @@ every contract change to its documentation. After merging, only the documentatio
 ## Changing the protocol
 
 [`docs/protocol/v1.schema.json`](docs/protocol/v1.schema.json) is the contract between the core and every client. The
-core still validates requests with its own code, and the SDK has its own types; tests compare both with the schema.
+core still validates requests with its own code; tests compare it with the schema.
 
 Version 1 stays compatible:
 
@@ -71,20 +75,16 @@ Version 1 stays compatible:
    Keep it out of `required`, unless its whole object is new. Add a new value to the `enum` of its option.
 2. Change the core. RunSpec and Docker options are decoded in `core/src/run_spec/decode.rs`. A new RunSpec field also
    belongs in `Profile` in the schema.
-3. Change the public types in `packages/node/src/types.ts` or `controls.ts`, with their own documentation.
-4. Run `yarn generate:protocol` to update the tables in `docs/PROTOCOL.md` and the types in
-   `packages/node/test/generated/`. Do not edit those by hand. A new object needs a `<!-- schema:Name -->` and
-   `<!-- /schema -->` pair in the document.
+3. Run `node scripts/generate-protocol.mjs` to update the tables in `docs/PROTOCOL.md`. Do not edit those by hand. A new
+   object needs a `<!-- schema:Name -->` and `<!-- /schema -->` pair in the document.
 
 | Check | Fails when |
 | --- | --- |
 | `cargo test --manifest-path core/Cargo.toml --locked` | the core and the schema disagree about names, limits, defaults, or a request, or a test receives output that the schema does not describe |
-| `yarn typecheck` | an SDK type differs from the schema; the error names the type |
-| `yarn workspace local-harness-bridge test` | generated files are out of date |
+| `node scripts/generate-protocol.mjs --check` | the tables in `docs/PROTOCOL.md` are out of date |
 
-`core/tests/protocol.rs` lists the rules that JSON Schema cannot express, and `packages/node/test/protocol-types.ts` the
-places where the SDK deliberately differs. Extend those lists only for such cases. `yarn verify` includes every check
-except the Docker tests, which also validate results.
+`core/tests/protocol.rs` lists the rules that JSON Schema cannot express. Extend that list only for such cases. The Docker
+tests also validate results.
 
 ## Adding a provider
 
@@ -105,10 +105,8 @@ example, which tests run although no request can name it.
 4. **Integration tests.** Extend the loops over `["claude", "codex"]`. Every container removes the keys and sets the
    state variables of all providers, so update the shortened arguments in `core/tests/run_specs.rs`, add requests to
    `core/tests/fixtures/run-specs.jsonl`, record with `HBRIDGE_RECORD=1`, and review the difference.
-5. **SDK and docs.** Add the name to `HARNESSES` in `packages/node/src/types.ts` and the variables to
-   `packages/node/src/env.ts`. Run `yarn generate:protocol`, which updates `docs/PROTOCOL.md` and
-   `packages/node/test/generated/protocol.ts` from the schema. Update `README.md`, `docs/REFERENCE.md`, and
-   `CHANGELOG.md`.
+5. **Docs.** Run `node scripts/generate-protocol.mjs`, which updates `docs/PROTOCOL.md` from the schema. Update
+   `README.md`, `docs/REFERENCE.md`, and `CHANGELOG.md`.
 
 Then run all checks above, including those for Docker, and try `hbridge doctor` with the real CLI.
 
@@ -122,14 +120,9 @@ Then run all checks above, including those for Docker, and try `hbridge doctor` 
 
 ## Releasing
 
-All packages share one version.
-
-1. Set the version in `core/Cargo.toml`, `package.json`, `packages/node/package.json`, and `examples/node/package.json`.
-   Run `cargo check --manifest-path core/Cargo.toml` to update `Cargo.lock`.
+1. Set the version in `core/Cargo.toml`, and run `cargo check --manifest-path core/Cargo.toml` to update `Cargo.lock`.
 2. Add the release date to the version's section in `CHANGELOG.md`.
-3. Run `node scripts/check-version.mjs v0.3.0` with the new version, then `yarn verify`.
+3. Run `node scripts/check-version.mjs v0.3.0` with the new version, then the [checks](#checks).
 4. Merge, then push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
 5. The Release workflow verifies the tag and attaches macOS and Linux binaries to a draft release. Review and publish it.
-6. To publish the SDK to npm, run `npm publish` from `packages/node`. The package is built automatically.
-7. Until the first release, `README.md`, `docs/LOCAL_APPS.md`, and `packages/node/README.md` say that nothing is
-   published. Replace their build steps with the release binaries and `npm install local-harness-bridge`.
+6. Until the first release, `README.md` says that nothing is published. Replace its build steps with the release binaries.

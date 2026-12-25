@@ -1,22 +1,13 @@
-// Writes what is derived from docs/protocol/v1.schema.json. With --check, only fails if something is out of date.
+// Writes the tables of docs/PROTOCOL.md from docs/protocol/v1.schema.json. With --check, only fails if they are out of date.
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { documentTables } from './protocol/doc-tables.mjs';
-import { wireTypes } from './protocol/wire-types.mjs';
 
-const file = (path) => new URL(`../${path}`, import.meta.url);
-const read = (path) => readFile(file(path), 'utf8');
+const DOCUMENT = new URL('../docs/PROTOCOL.md', import.meta.url);
+const SCHEMA = new URL('../docs/protocol/v1.schema.json', import.meta.url);
 
-const schema = JSON.parse(await read('docs/protocol/v1.schema.json'));
-const generated = {
-  'packages/node/test/generated/protocol.ts': () => wireTypes(schema),
-  'docs/PROTOCOL.md': (document) => documentTables(schema, document),
-};
-
-for (const [path, generate] of Object.entries(generated)) {
-  const current = await read(path);
-  const expected = generate(current);
-  if (process.argv.includes('--check'))
-    assert.ok(current === expected, `${path} is out of date; run \`yarn generate:protocol\``);
-  else await writeFile(file(path), expected);
-}
+const current = await readFile(DOCUMENT, 'utf8');
+const expected = documentTables(JSON.parse(await readFile(SCHEMA, 'utf8')), current);
+if (process.argv.includes('--check'))
+  assert.ok(current === expected, 'docs/PROTOCOL.md is out of date; run `node scripts/generate-protocol.mjs`');
+else await writeFile(DOCUMENT, expected);

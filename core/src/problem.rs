@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::sync::OnceLock;
 
 named_enum! {
-    /// Callers match on these names, and SDKs list them in their types.
+    /// Applications match on these names.
     pub enum ErrorKind {
         Auth = "auth",
         /// The provider was about to bill an API key while a subscription was required.

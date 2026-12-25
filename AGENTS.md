@@ -13,26 +13,25 @@ Above all, no feature, example, or idea may break the policies of the LLM provid
 accounts. Check the providers' current rules before proposing or building anything that touches subscriptions, logins, or
 limits; "Acceptable use" in `docs/REFERENCE.md` links to them.
 
-The project is a native core with separate language integrations. Preserve these boundaries:
+The project is one native program that applications start as a subprocess. Preserve these boundaries:
 
 | Location | Owns |
 | --- | --- |
 | `core/` | Rust execution, provider adapters/parsers, authentication policy, validation, Docker, cleanup, configuration, worktrees, CLI, and RPC |
-| `packages/node/` | Node.js transport, JavaScript cancellation, event replay, scheduling, and public SDK types/API |
-| `examples/node/` | Applications demonstrating the published Node.js SDK |
+| `docs/LOCAL_APPS.md` | How applications call `hbridge` without a library |
+| `examples/` | The same small local server in Node.js, Python, and Go, using only standard libraries |
 | `docs/PROTOCOL.md` | The versioned, language-neutral JSONL contract |
 | `docs/protocol/v1.schema.json` | The same contract for machines; protocol changes start here, see "Changing the protocol" in `CONTRIBUTING.md` |
 
-- The core must build with Cargo and run without Node.js or other language SDKs installed.
-- SDKs call the core through the documented protocol. Do not import core implementation files, parse provider
-  output in SDKs, or duplicate core validation, billing, permission, or Docker policy in each integration.
-  SDKs may validate language-specific values and serialization before transmission.
-- Put future language integrations in separate packages with their own dependencies and examples.
-  Examples must import the public library, not its source files or private modules.
+- The core must build with Cargo and run without Node.js or other language runtimes installed.
+- Applications call the core through `hbridge run` or the documented protocol. Do not parse provider output or repeat core
+  validation, billing, permission, or Docker policy in an example.
+- There is no language library on purpose, because starting `hbridge` takes a few lines. Do not add one without agreeing on
+  it first.
 - Keep everything specific to one provider in its module under `core/src/providers/`. Code elsewhere works with the
   `Provider` description and never branches on a provider's name. See "Adding a provider" in `CONTRIBUTING.md`.
 - Keep transport envelopes, domain behavior, and provider-specific records separate. Update protocol
-  documentation and affected SDK contracts together. Preserve protocol version 1 and public API compatibility
+  documentation and the examples together. Preserve protocol version 1 and public API compatibility
   unless the requested work explicitly includes a breaking change.
 
 ## Working method
@@ -41,9 +40,9 @@ The project is a native core with separate language integrations. Preserve these
   commits, and pull requests, whatever language the conversation uses. Non-English text belongs only in test data that
   exercises Unicode.
 - Before editing, resolve ambiguity from the code and documentation. If the remaining readings would produce different
-  public behavior (protocol, RunSpec, SDK types, CLI, defaults), ask. Otherwise state the assumption and continue.
+  public behavior (protocol, RunSpec, CLI, defaults), ask. Otherwise state the assumption and continue.
 - Agree on a short specification before implementing a change to the protocol, public API, permissions, billing, or run
-  lifecycle, or a feature that spans the core and an SDK. Use the outline in "Specifying a large change" in
+  lifecycle. Use the outline in "Specifying a large change" in
   `CONTRIBUTING.md`. Bug fixes and local changes do not need one.
 - Every changed line must serve the request. Remove what your change made unused; report unrelated defects and dead
   code instead of fixing them in the same change.
@@ -67,10 +66,10 @@ The project is a native core with separate language integrations. Preserve these
   Keep failure, cancellation, and resource ownership explicit in its contract.
 - Prefer declarative configuration and existing higher-level APIs over manually coordinating lower-level
   primitives. When the needed operation is missing, introduce the smallest abstraction in the layer that
-  owns it. Keep execution policy in the core and transport/scheduling in the SDK.
-- Treat examples as demonstrations of how an application uses the library. Keep the main scenario easy
-  to read; move necessary application plumbing into clearly named local modules. If the plumbing belongs
-  to the library, encapsulate it there instead of teaching every consumer to repeat it.
+  owns it. Keep execution policy in the core.
+- Treat examples as demonstrations of how an application uses hbridge. Keep them small, runnable, and free of plumbing
+  that belongs to the core. Examples choose their own workspace, provider, permissions, and limits, and never forward an
+  HTTP body into arbitrary RunSpec fields or RPC methods.
 - Give each function and module a clear responsibility. Separate decoding, validation, policy, and side effects
   so each can be understood without tracing an entire run. Split growing files along real responsibilities;
   do not keep appending unrelated behavior to a large module.
@@ -110,24 +109,6 @@ The project is a native core with separate language integrations. Preserve these
 - Use narrow lint allowances only when a concrete design requires them, with an explanation. Do not weaken
   Clippy, compiler checks, or formatting to make a change pass.
 
-## Node.js SDK and examples
-
-- Keep strict TypeScript and the existing ESM conventions: `.ts` relative imports in source, `import type`
-  for type-only imports, and explicit package-root exports. Support Node.js 22.18+ as declared by the package.
-- Distinguish the core executable (`ClientOptions.bin` / `HBRIDGE_BIN`) from a local provider executable
-  (`RunSpec.bin`). Keep stdin open until completion so cancellation and cleanup can finish.
-- Use `unknown` for external data and narrow it with validation. Avoid `any`, unjustified casts,
-  non-null assertions, and unchecked JSON casts that turn transport input into trusted domain data.
-- Preserve submission snapshots, live `AbortSignal` cancellation, single-consumer event iteration, bounded
-  replay, and result-only execution without progress retention. Failures must settle the public promise.
-  Agent failures resolve to failed `RunResult` values; control failures reject with the documented error types.
-- Await asynchronous work or deliberately own its completion and errors. Clear timers, detach listeners,
-  and close transports when their operation ends. Do not swallow errors with empty catches; explain any
-  intentionally ignored failure and preserve diagnostics where useful.
-- Keep examples small and runnable. Server examples choose their own workspace, provider, permissions,
-  and execution limits; accept only the intended user input. Bound requests/queues and cancel disconnected
-  clients. Never forward an HTTP body into arbitrary RunSpec fields or RPC methods.
-
 ## Execution and protocol invariants
 
 Changes to execution must preserve these properties and test any affected one:
@@ -148,22 +129,22 @@ Changes to execution must preserve these properties and test any affected one:
 
 ## Tests and checks
 
-Use the pinned Yarn version and Cargo. Commit `yarn.lock` and `core/Cargo.lock` when dependencies change;
-do not introduce another JavaScript lockfile. Run commands from the repository root unless stated otherwise.
+Commit `core/Cargo.lock` when dependencies change. The scripts in `scripts/` use only what Node.js includes; do not add
+JavaScript packages for them. Run commands from the repository root unless stated otherwise.
 
 | Change | Validation |
 | --- | --- |
 | Rust core | `cargo fmt --manifest-path core/Cargo.toml --check`; `cargo clippy --manifest-path core/Cargo.toml --locked --all-targets -- -D warnings`; `cargo test --manifest-path core/Cargo.toml --locked` |
-| JavaScript / TypeScript style | `yarn exec biome lint .`; `yarn exec biome format .` |
-| Node.js SDK | `yarn typecheck`; `yarn build:node`; `yarn workspace local-harness-bridge test` |
-| RPC or SDK integration | Build the core and SDK with `yarn build`, then `yarn test:node` and `yarn test:package` |
-| Runtime or public API change across packages | `yarn verify` |
+| Protocol schema or its tables | The Rust checks; `node scripts/generate-protocol.mjs --check` |
+| `examples/` | `cargo build --manifest-path core/Cargo.toml`; `node examples/test.mjs`. Keep the behavior of all languages the same |
+| Code in the documentation | Run it against a fake provider |
 | Docker permissions or container lifecycle | Relevant native tests plus the Docker checks below |
 | Documentation only | Check accuracy, relative links, and `git diff --check`; runtime tests are unnecessary |
 
 ```sh
 docker build -t hbridge-test-provider --build-arg AGENT_UID="$(id -u)" -f core/tests/docker-fixture/Dockerfile .
-HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider yarn test:docker
+HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider \
+  cargo test --manifest-path core/Cargo.toml --locked --test docker -- --ignored
 ```
 
 - Add focused regression tests for changed observable behavior, especially error paths and lifecycle races.
@@ -172,8 +153,8 @@ HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider yarn test:docker
 - Use deterministic fake providers and sanitized recordings. Ordinary tests must not require real provider
   credentials or consume subscription quota. Keep new recordings free of credentials and personal data;
   follow `core/tests/fixtures/providers/README.md`.
-- Integration tests must exercise the real boundary: a built native binary, the public SDK import, or an
-  actual HTTP request as appropriate. Keep test timeouts bounded and clean up fixtures even after failure.
+- Integration tests must exercise the real boundary: a built native binary, or an actual container as
+  appropriate. Keep test timeouts bounded and clean up fixtures even after failure.
 - Process inspection, localhost listeners, and Docker may be restricted by the environment. Report checks
   that could not run and the actual reason; do not label them as passing or weaken tests to hide the failure.
 - Once relevant checks pass, repeat them only after another change or to resolve an outstanding concern.

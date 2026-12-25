@@ -29,7 +29,7 @@ struct Cli {
 enum Commands {
     /// Execute an agent and return normalized events or a final result.
     Run(Box<Run>),
-    /// Serve version 1 JSONL requests on stdin/stdout for any language SDK.
+    /// Serve version 1 JSONL requests on stdin/stdout for applications in any language.
     Rpc,
     /// Describe the messages of `hbridge rpc`.
     Protocol {

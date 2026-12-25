@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to Local Harness Bridge. All packages share one version. Before 1.0, minor versions may contain breaking changes.
+Notable changes to Local Harness Bridge. Before 1.0, minor versions may contain breaking changes.
 
 ## [0.3.0] - Unreleased
 
@@ -12,7 +12,7 @@ The first tagged release.
 - Docker isolation by default, with read-only, edit, and full permission levels.
 - Subscription checks before each run; API-key billing requires explicit opt-in.
 - A version 1 JSONL protocol (`hbridge rpc`) for use from any language.
-- The `local-harness-bridge` Node.js SDK with streaming, cancellation, pools, and reusable native workers.
+- Examples of a local app that streams answers, in Node.js, Python, and Go.
 - Image attachments through `RunSpec.images`.
 - Structured output, session resume, configuration profiles, and managed Git worktrees.
 - Descriptions for every `hbridge run` option in `--help`.
@@ -36,7 +36,9 @@ The first tagged release.
 
 After an update from an earlier version:
 
-- Use the new names. The Node.js package is `local-harness-bridge`. `LLMB_CONFIG`, `LLMB_CLAUDE_BIN`, and `LLMB_CODEX_BIN`
+- Start `hbridge` from your code instead of using the Node.js SDK, which is gone; see [Connect a local
+  application](docs/LOCAL_APPS.md).
+- Use the new names. `LLMB_CONFIG`, `LLMB_CLAUDE_BIN`, and `LLMB_CODEX_BIN`
   are now `HBRIDGE_CONFIG`, `HBRIDGE_CLAUDE_BIN`, and `HBRIDGE_CODEX_BIN`, the agent image is `hbridge-agent`, Docker
   homes are volumes named `hbridge-home-<name>`, and new worktree branches start with `hbridge/`. The old names are not read.
 - Move `~/.config/llm-bridge` and `~/.local/share/llm-bridge` to `hbridge` in the same directories. Afterwards run
@@ -70,9 +72,6 @@ Other changes:
 - Claude no longer loads a repository's own settings when API billing is allowed.
 - Unknown RunSpec fields are errors, and `hbridge run` reports invalid options as a final result.
 - Host runs work without `ps` and use less CPU time.
-- Node.js SDK: `doctor()` and `doctorDocker()` check the home of `process.cwd()` and accept another `cwd`.
-- Node.js SDK types: `WorktreeInfo.head` is optional, because a bare repository has no checked-out commit, and
-  `CleanupIssue.resource` can also be `audit` or `commits`.
 
 ### Security
 
@@ -106,6 +105,4 @@ Other changes:
 - `hbridge doctor` accepts a Claude setup token in `CLAUDE_CODE_OAUTH_TOKEN`, like runs, and errors about a missing agent
   image say how to get it.
 - Cleaning up after a host run can no longer stop an unrelated process that received the provider's old process ID.
-- Awaiting only `run().result` in the Node.js SDK no longer fails after 8 MiB of unread events.
 - JSON Schemas reach the model with their keys in the original order.
-- Malformed Docker cleanup diagnostics no longer produce untrusted partial results in the Node.js SDK.

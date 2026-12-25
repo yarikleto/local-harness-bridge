@@ -9,8 +9,8 @@ cargo test --locked
 cargo install --path . --locked
 ```
 
-The resulting `target/release/hbridge` requires no Node.js installation. Provider CLI installations are
+The resulting `target/release/hbridge` runs on its own. Provider CLI installations are
 required for explicit host runs; Docker runs use `hbridge docker build` and the embedded Docker recipe.
-macOS/Linux are currently supported. SDK authors should read the
+macOS/Linux are currently supported. To call it from an application, read the
 [process protocol](https://github.com/yarikleto/local-harness-bridge/blob/main/docs/PROTOCOL.md);
 `hbridge protocol schema` prints its JSON Schema.

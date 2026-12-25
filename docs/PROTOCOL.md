@@ -2,7 +2,7 @@
 
 Any language can execute the native `hbridge rpc` binary. It accepts UTF-8 JSONL on stdin and writes only
 UTF-8 JSONL responses on stdout. Diagnostics belong on stderr. No Node.js or Rust toolchain is needed at runtime.
-This protocol is independent of the SDK and provider-native protocols.
+This protocol is independent of the providers' own protocols.
 
 [`protocol/v1.schema.json`](protocol/v1.schema.json) is the machine-readable contract: a JSON Schema (draft 2020-12) of
 every request and response, for generating types or checking messages. `hbridge protocol schema` prints the version that
@@ -105,13 +105,12 @@ Use a 120-second transport shutdown allowance; sending SIGKILL can prevent clean
 A client may keep a subprocess alive across sequential operations. Use fresh ids, remember that completed
 run ids remain reserved, and rotate the process before exceeding the 128-run connection limit. A reusable
 worker can serve one operation at a time to keep forced termination local to that operation; admission and
-waiting-byte limits belong to the language integration. Keep the launch directory consistent with relative
+waiting-byte limits belong to the application. Keep the launch directory consistent with relative
 path semantics, and retire idle workers when the application no longer needs them.
 
-SDKs should drain stdout concurrently, bound their own replay storage, and preserve final results.
+Clients should read stdout while they write, bound what they store, and keep final results.
 Input records are bounded to 16 MiB. Each provider record is bounded by `RunSpec.maxRecordBytes` (4 MiB default).
-Response envelopes can include accumulated final text larger than a provider record; SDK response limits
-must account for this (Node SDK `maxResponseBytes`, 16 MiB default).
+Response envelopes can include accumulated final text larger than a provider record, so allow for more, such as 16 MiB.
 
 ## RunSpec
 
@@ -153,8 +152,7 @@ exist, and conflicts with options inside `extraArgs` or `dockerArgs`; the descri
 Claude receives the directory of each image as an additional directory. On the host it can therefore read the other files
 in that directory; in Docker only the images themselves are mounted.
 
-`signal` in the Node SDK is a JavaScript object and is never transmitted; SDKs translate it to `cancel`.
-`eventBufferBytes` bounds retained delivery/replay events in the core and SDK.
+`eventBufferBytes` bounds the events that wait for delivery in the core.
 
 ### Docker options
 
@@ -207,8 +205,6 @@ Progress of a run. Events that come from a provider carry its record in `raw`, w
 | `done` | The run and its cleanup finished. It is always the last event and occurs once. | `result` `RunResult` |
 
 <!-- /schema -->
-
-The Node SDK exports TypeScript types of events and results from `local-harness-bridge`.
 
 ## Results
 
@@ -435,10 +431,10 @@ also be a filename or JSON text. An unknown field is an error.
 
 ### Trust
 
-Management operations and paths are trusted caller inputs. SDKs should expose domain-specific APIs rather than
+Management operations and paths are trusted caller inputs. Applications should offer their own operations rather than
 forwarding HTTP request bodies into arbitrary methods. No credentials are embedded in envelopes by the core.
 
-## Python example without an SDK
+## Python example
 
 Only Python's standard library is used. Install `hbridge` on PATH, and run `hbridge docker build` and
 `hbridge docker login codex` in the repository first:
@@ -481,5 +477,5 @@ with subprocess.Popen(
     core.wait(timeout=120)
 ```
 
-Java can use `ProcessBuilder` with the same envelopes. Future language packages do not need provider-specific
-flag mapping, stream parsers, authentication rules, or Docker implementation.
+Other languages use the same envelopes. For single runs, starting `hbridge run` is simpler; see
+[Connect a local application](LOCAL_APPS.md).

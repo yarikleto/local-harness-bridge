@@ -1,45 +1,17 @@
 # Connect a local application
 
-[Back to README](../README.md) · [Reference](REFERENCE.md) · [Node.js SDK](../packages/node/README.md)
+[Back to README](../README.md) · [Reference](REFERENCE.md) · [Process protocol](PROTOCOL.md)
 
-This guide lets a Node.js application on your own machine send prompts to Claude Code or Codex. The example is a small
-local web app, but the same calls work in a script or a desktop app. For another language, use the
-[protocol](PROTOCOL.md).
+This guide lets an application on your own machine send prompts to Claude Code or Codex. Your app starts the `hbridge`
+program, writes a request as JSON, and reads the result as JSON. This works in every language and needs no library. The
+code below uses Node.js and Python. For complete apps in Node.js, Python, and Go, see the [examples](../examples/README.md).
 
-There are two parts, and you need both:
+Read [what a subscription may be used for](REFERENCE.md#acceptable-use) first.
 
-- **`hbridge`**, a native program. It starts the agents in Docker on your machine.
-- **`local-harness-bridge`**, an npm package. Your code imports it, and it starts `hbridge` for you.
+## 1. Install and sign in
 
-Neither is published yet: `npm install local-harness-bridge` fails, and there are no binaries to download. You build both from
-a checkout, for which you need access to the repository.
-
-## Before you start
-
-- macOS or Linux, with Docker running. `docker info` must work without `sudo`.
-- Node.js 22.18 or newer.
-- [Rust](https://rustup.rs) 1.85 or newer, only to build `hbridge`. On Debian or Ubuntu, also install `build-essential`.
-- Your own Claude or ChatGPT subscription. Read [what it may be used for](REFERENCE.md#acceptable-use) first.
-
-## 1. Build both parts
-
-```bash
-git clone https://github.com/yarikleto/local-harness-bridge
-cd local-harness-bridge
-
-# The hbridge program, installed into ~/.cargo/bin
-cargo install --path core --locked
-
-# The npm package, as the file local-harness-bridge-0.3.0.tgz
-npx --yes corepack yarn install --immutable
-(cd packages/node && npm pack --pack-destination ../..)
-```
-
-Check the program with `hbridge --version`.
-
-## 2. Prepare the agent
-
-Build the Docker image that contains Claude Code and Codex, then sign in:
+Follow [Requirements](../README.md#requirements) and [Install](../README.md#install) in the README. Then build the Docker
+image that contains both agents, and sign in:
 
 ```bash
 hbridge docker build
@@ -51,139 +23,116 @@ hbridge doctor --home my-app
 the app needs one login, whichever directory its agents work in. `doctor` checks both providers, so ignore the problem
 it reports for one that you do not use.
 
-## 3. Install the package in your project
+## 2. Call an agent
 
-Copy the package file into your project and install it from there:
+`hbridge run -f json --spec -` reads one request from its standard input and prints one result.
 
-```bash
-cd /path/to/your-app
-mkdir -p vendor
-cp /path/to/local-harness-bridge/local-harness-bridge-0.3.0.tgz vendor/
-npm install ./vendor/local-harness-bridge-0.3.0.tgz express
-```
+### Node.js
 
-## 4. Call the agent
-
-Save this as `server.mjs`:
+Save this as `ask.mjs`. It uses only what Node.js includes:
 
 ```js
-import express from 'express';
-import { createClient, isSuccessfulResult } from 'local-harness-bridge';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { text } from 'node:stream/consumers';
 
-const MAX_WAITING_RUNS = 8;
-
-// The directory that the agent can read.
-const workspace = process.env.AGENT_WORKSPACE;
-if (!workspace) throw new Error('Set AGENT_WORKSPACE to the directory that the agent can read.');
-
-// Create these once, not in each request.
-const bridge = createClient();
-const agents = bridge.createPool({ concurrency: 2 });
-
-const app = express();
-app.use(express.json({ limit: '16kb' }));
-
-app.post('/ask', async (req, res) => {
-  const prompt = req.body?.prompt;
-  if (typeof prompt !== 'string' || !prompt.trim()) {
-    return res.status(400).json({ error: 'Send a non-empty "prompt".' });
-  }
-  if (agents.queued >= MAX_WAITING_RUNS) {
-    return res.status(429).json({ error: 'Too many requests are waiting. Try again later.' });
-  }
-
-  // Stop the agent if the page is closed.
-  const disconnected = new AbortController();
-  res.once('close', () => disconnected.abort());
-
-  const result = await agents.runToCompletion({
-    harness: 'claude',
-    prompt,
-    cwd: workspace,
-    permission: 'read-only',
-    sandbox: { kind: 'docker', home: 'my-app' },
-    timeoutMs: 5 * 60_000,
-    signal: disconnected.signal,
+/** Runs an agent and returns its result. Aborting `signal` stops the agent and rejects. */
+export async function ask(spec, { signal } = {}) {
+  const hbridge = spawn('hbridge', ['run', '-f', 'json', '--spec', '-'], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+    signal,
   });
-  if (res.destroyed) return;
-
-  if (isSuccessfulResult(result)) {
-    res.json({ answer: result.text });
-  } else {
-    console.error('Agent run failed:', result.error, result.cleanupIssues);
-    res.status(502).json({ error: 'The agent could not answer.' });
-  }
-});
-
-// Only programs on this machine can connect to 127.0.0.1.
-const server = app.listen(3000, '127.0.0.1', () => console.log('Listening on http://127.0.0.1:3000'));
-
-// Stop running agents and remove their containers before exiting.
-for (const signal of ['SIGINT', 'SIGTERM']) {
-  process.once(signal, () => {
-    server.close();
-    bridge.close();
-  });
+  hbridge.stdin.on('error', () => {}); // The exit below explains why hbridge stopped reading.
+  hbridge.stdin.end(JSON.stringify(spec));
+  const [output] = await Promise.all([text(hbridge.stdout), once(hbridge, 'close')]);
+  if (!output) throw new Error('hbridge printed no result; its message is on stderr');
+  return JSON.parse(output);
 }
 ```
 
-Start it, using an absolute path for the workspace:
-
-```bash
-AGENT_WORKSPACE=/path/to/some/project node server.mjs
-```
-
-Then ask something from another terminal:
-
-```bash
-curl http://127.0.0.1:3000/ask \
-  -H 'Content-Type: application/json' \
-  -d '{"prompt":"What does this project do?"}'
-```
-
-The response is `{"answer":"..."}`.
-
-> [!IMPORTANT]
-> Every request uses your subscription, and the agent can read everything in the workspace. Keep the address
-> `127.0.0.1`, do not publish the port through a tunnel or proxy, and do not enable CORS for other sites. Take only the
-> prompt from the request: the workspace, permission, and home must come from your code.
-
-## Common changes
-
-**Show the answer while it is being written.** Use `run()` instead of `runToCompletion()` and read its events:
+Then call it from your app:
 
 ```js
-app.post('/ask/stream', async (req, res) => {
-  // Check the prompt and the queue here, as in /ask.
-  const job = agents.run({
-    harness: 'claude',
-    prompt: req.body.prompt,
-    cwd: workspace,
-    sandbox: { kind: 'docker', home: 'my-app' },
-    timeoutMs: 5 * 60_000,
-  });
-  res.once('close', () => job.abort());
+import { ask } from './ask.mjs';
 
-  res.type('text/plain');
-  for await (const event of job) {
-    if (event.type === 'text') res.write(event.text);
-  }
-  const result = await job.result;
-  res.end(isSuccessfulResult(result) ? '' : '\n[The agent could not finish.]');
+const result = await ask({
+  harness: 'claude',
+  prompt: 'What does this project do?',
+  cwd: '/path/to/some/project', // The directory that the agent can read.
+  permission: 'read-only',
+  sandbox: { kind: 'docker', home: 'my-app' },
+  timeoutMs: 5 * 60_000,
 });
+
+if (result.ok) console.log(result.text);
+else console.error('The agent failed:', result.error ?? result.cleanupIssues);
+```
+
+### Python
+
+```python
+import json
+import subprocess
+
+
+def ask(spec):
+    """Runs an agent and returns its result."""
+    process = subprocess.run(
+        ["hbridge", "run", "-f", "json", "--spec", "-"],
+        input=json.dumps(spec), stdout=subprocess.PIPE, text=True, encoding="utf-8",
+    )
+    if not process.stdout:
+        raise RuntimeError("hbridge printed no result; its message is on stderr")
+    return json.loads(process.stdout)
+
+
+result = ask({
+    "harness": "claude",
+    "prompt": "What does this project do?",
+    "cwd": "/path/to/some/project",  # The directory that the agent can read.
+    "permission": "read-only",
+    "sandbox": {"kind": "docker", "home": "my-app"},
+    "timeoutMs": 300_000,
+})
+print(result["text"] if result["ok"] else result.get("error", result.get("cleanupIssues")))
+```
+
+The [protocol](PROTOCOL.md#runspec) lists every field of the request, and of the [result](PROTOCOL.md#results).
+
+## 3. Change what it does
+
+**Show the answer while it is being written.** Use `-f jsonl` instead of `-f json`. hbridge then prints one
+[event](PROTOCOL.md#events) per line, and the last one, `done`, contains the result. With the request in `spec`:
+
+```js
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+
+const hbridge = spawn('hbridge', ['run', '-f', 'jsonl', '--spec', '-'], { stdio: ['pipe', 'pipe', 'inherit'] });
+hbridge.stdin.end(JSON.stringify(spec));
+
+for await (const line of createInterface({ input: hbridge.stdout })) {
+  const event = JSON.parse(line);
+  if (event.type === 'text') process.stdout.write(event.text);
+  if (event.type === 'done' && !event.result.ok) console.error(event.result.error ?? event.result.cleanupIssues);
+}
 ```
 
 **Get JSON instead of text.** Pass a JSON Schema as `schema`, and read `result.structured`.
 
 **Continue a conversation.** Save `result.sessionId`, and pass it as `resume` with the next prompt.
 
-**Let the agent change files.** Set `permission: 'edit'`. Give concurrent runs
+**Let the agent change files.** Set `permission` to `edit`. Give concurrent runs
 [separate worktrees](REFERENCE.md#worktrees), so that they do not edit the same files.
 
-**Use Codex.** Set `harness: 'codex'`, and sign in with `hbridge docker login codex --home my-app`.
+**Use Codex.** Set `harness` to `codex`, and sign in with `hbridge docker login codex --home my-app`.
 
-**Use less memory.** Each running agent may use up to 4 GB and 2 CPUs. Lower `concurrency`, or set `memory` and `cpus` in
-`sandbox`.
+**Stop an agent.** Send SIGINT or SIGTERM to `hbridge`, as `signal` in `ask()` does. It stops the agent, removes the
+container, and exits with code 130 without printing a result. Do not use SIGKILL, which skips the cleanup. A run that
+reaches `timeoutMs` does print a result, with `error.kind` set to `timeout`.
+
+**Run several agents.** Every call starts its own `hbridge`, so you can make calls at the same time. Limit how many: each
+agent may use up to 4 GB of memory and 2 CPUs, unless you set `memory` and `cpus` in `sandbox`.
 
 **See which app uses your subscription.** Set a `label` for each app, turn on the
 [audit log](REFERENCE.md#audit-log), and run `hbridge stats`.
@@ -191,7 +140,14 @@ app.post('/ask/stream', async (req, res) => {
 **Let the agent call your app.** By default an agent cannot reach anything on your machine, including your app. The only
 way for now is an explicit `sandbox.network`, which removes [all network restrictions](REFERENCE.md#network).
 
-The [complete Express example](../examples/node/src/express.mjs) adds limits and error handling to the app above.
+**Keep one process for many runs.** `hbridge rpc` accepts requests and cancellations over one connection and answers each
+of them. Most apps do not need it; see the [protocol](PROTOCOL.md).
+
+> [!IMPORTANT]
+> If your app is a local web page or server, listen on `127.0.0.1` only, do not publish the port through a tunnel or
+> proxy, and do not enable CORS for other sites. Check the `Host` header and the content type, as the
+> [examples](../examples/README.md) do, because other websites in your browser can reach local ports. Take only the prompt from a request: the workspace, permission, and home
+> must come from your code. Every request uses your subscription, and the agent can read everything in the workspace.
 
 ## If something fails
 
@@ -200,8 +156,7 @@ image and the login.
 
 | Problem | What to do |
 | --- | --- |
-| `npm install local-harness-bridge` returns 404 | The package is not on npm. Install the file from [step 3](#3-install-the-package-in-your-project) |
-| `could not start native core` | The app does not have `~/.cargo/bin` in its `PATH`, which is common for desktop apps. Set `HBRIDGE_BIN` to the absolute path that `which hbridge` prints |
+| `ENOENT` or "No such file" for `hbridge` | The app does not have `~/.cargo/bin` in its `PATH`, which is common for desktop apps. Start `hbridge` by the absolute path that `which hbridge` prints |
 | `No such image` | Run `hbridge docker build` |
 | `error.kind` is `auth` | Run `hbridge docker login` with the same `--home` as in your code |
 | `error.kind` is `timeout` | Raise `timeoutMs` |
