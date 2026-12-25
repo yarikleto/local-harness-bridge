@@ -657,7 +657,7 @@ fn commits_get_a_private_git_directory_that_only_reaches_the_original_objects() 
     assert_eq!(issue["resource"], "commits", "{}", run.result);
     assert_eq!(run.result["ok"], false);
     let kept = PathBuf::from(issue["name"].as_str().unwrap());
-    assert!(kept.starts_with(host.home.join(".local/share/llm-bridge/commits")));
+    assert!(kept.starts_with(host.home.join(".local/share/hbridge/commits")));
     assert!(kept.join("git/HEAD").is_file());
     let mode = fs::metadata(&kept).unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o700);

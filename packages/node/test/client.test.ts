@@ -198,8 +198,8 @@ test('typed control helpers send native methods and preserve public error classe
   assert.deepEqual(added, { method: 'worktree.add', params: { repo: '/tmp/repo', options: { branch: 'feature' } } });
   await assert.rejects(native.listWorktrees('fail'), WorktreeError);
   await assert.rejects(native.loadSchema('fail'), ConfigError);
-  assert.deepEqual(configPaths('/tmp/project', { XDG_CONFIG_HOME: '/tmp/config', LLMB_CONFIG: 'local.json' }), [
-    '/tmp/config/llm-bridge/config.json',
+  assert.deepEqual(configPaths('/tmp/project', { XDG_CONFIG_HOME: '/tmp/config', HBRIDGE_CONFIG: 'local.json' }), [
+    '/tmp/config/hbridge/config.json',
     '/tmp/project/local.json',
   ]);
 });

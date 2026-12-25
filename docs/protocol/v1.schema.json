@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/yarikleto/harness-bridge/main/docs/protocol/v1.schema.json",
-  "title": "Harness Bridge process protocol, version 1",
+  "$id": "https://raw.githubusercontent.com/yarikleto/local-harness-bridge/main/docs/protocol/v1.schema.json",
+  "title": "Local Harness Bridge process protocol, version 1",
   "description": "One JSONL record of `hbridge rpc`: a request on stdin or a response on stdout. `additionalProperties: false` marks objects in which an unknown member is an error. `additionalProperties: true` marks objects whose receiver ignores members that it does not know. Later cores of version 1 may add optional members, methods, and accepted values of request options, such as another `Harness`. They do not remove or rename anything, change a default or a meaning, or reject what was accepted before.",
   "anyOf": [{ "$ref": "#/$defs/Request" }, { "$ref": "#/$defs/Response" }],
   "$defs": {
@@ -126,7 +126,7 @@
           "default": []
         },
         "bin": {
-          "description": "Path or name of the provider's executable for runs on the host. Relative paths are resolved like `cwd`, and plain names are looked up in `PATH`. Defaults to `LLMB_CLAUDE_BIN` or `LLMB_CODEX_BIN`, then to the provider's name.",
+          "description": "Path or name of the provider's executable for runs on the host. Relative paths are resolved like `cwd`, and plain names are looked up in `PATH`. Defaults to `HBRIDGE_CLAUDE_BIN` or `HBRIDGE_CODEX_BIN`, then to the provider's name.",
           "$ref": "#/$defs/Argument",
           "minLength": 1
         },
@@ -136,7 +136,7 @@
           "default": { "kind": "docker" }
         },
         "label": {
-          "description": "Client or tenant for the operator's audit log: letters, digits, `.`, `_`, and `-`, starting with a letter or digit. It has no other effect and never reaches the provider.",
+          "description": "Application or task that starts the run, for the audit log: letters, digits, `.`, `_`, and `-`, starting with a letter or digit. It has no other effect and never reaches the provider.",
           "type": "string",
           "maxLength": 64,
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
@@ -163,7 +163,7 @@
           "description": "Local image that contains the provider CLIs, built by `hbridge docker build`. It is never pulled.",
           "$ref": "#/$defs/Argument",
           "minLength": 1,
-          "default": "llmb-agent"
+          "default": "hbridge-agent"
         },
         "home": {
           "description": "Name of the Docker home, the volume with provider logins and sessions. Defaults to the home of the project that contains `cwd`, or to `default` without `cwd`.",
@@ -888,7 +888,7 @@
                   "default": []
                 },
                 "explicit": {
-                  "description": "File to add when `paths` is absent. Defaults to `LLMB_CONFIG` in the core's environment.",
+                  "description": "File to add when `paths` is absent. Defaults to `HBRIDGE_CONFIG` in the core's environment.",
                   "type": "string"
                 }
               },

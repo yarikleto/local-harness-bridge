@@ -1,6 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { createClient } from 'harness-bridge';
+import { createClient } from 'local-harness-bridge';
 
 // Control calls exercise real native startup and IPC without provider credentials or model quota.
 const mode = process.argv[2] ?? 'pooled';

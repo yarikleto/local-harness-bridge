@@ -123,7 +123,7 @@ async fn identity(repo: &Path) -> Result<(PathBuf, PathBuf, PathBuf), String> {
 pub(crate) fn data_directory() -> PathBuf {
     let data = env::var("XDG_DATA_HOME")
         .unwrap_or_else(|_| format!("{}/.local/share", env::var("HOME").unwrap_or_default()));
-    PathBuf::from(data).join("llm-bridge")
+    PathBuf::from(data).join("hbridge")
 }
 fn root_for(label: &Path, identity: &Path) -> PathBuf {
     let hash = sha256_hex(identity.to_string_lossy().as_bytes());
@@ -224,7 +224,7 @@ pub async fn worktree_add(repo: &Path, opts: &Value) -> Result<Value, String> {
         .map(str::to_owned)
         .unwrap_or_else(|| {
             format!(
-                "llmb/{}/{}",
+                "hbridge/{}/{}",
                 sanitize(opts["name"].as_str().unwrap_or("task")),
                 uuid::Uuid::new_v4().simple()
             )
@@ -386,9 +386,9 @@ pub async fn docker_gc() -> Result<Value, String> {
             "ps",
             "-a",
             "--filter",
-            "label=llmb=1",
+            "label=hbridge=1",
             "--format",
-            "{{.Names}}\t{{.Label \"llmb.pid\"}}",
+            "{{.Names}}\t{{.Label \"hbridge.pid\"}}",
         ]
         .map(str::to_owned),
         None,

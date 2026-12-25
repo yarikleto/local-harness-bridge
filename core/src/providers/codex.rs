@@ -20,7 +20,7 @@ const NAME: &str = Harness::Codex.as_str();
 pub(super) static PROVIDER: Provider = Provider {
     name: NAME,
     executable: "codex",
-    bin_variable: "LLMB_CODEX_BIN",
+    bin_variable: "HBRIDGE_CODEX_BIN",
     state: StateDirectory {
         variable: "CODEX_HOME",
         name: ".codex",

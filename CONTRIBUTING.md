@@ -14,9 +14,9 @@ yarn build
 | Directory | Contents |
 | --- | --- |
 | `core/` | Rust library and the `hbridge` executable |
-| `packages/node/` | `harness-bridge` Node.js SDK |
+| `packages/node/` | `local-harness-bridge` Node.js SDK |
 | `examples/node/` | Runnable examples that use the public SDK |
-| `docs/` | Reference, production guide, and protocol |
+| `docs/` | Local application guide, reference, and protocol |
 
 [AGENTS.md](AGENTS.md) describes the architecture boundaries and code conventions. They apply to everyone,
 not only to coding agents.
@@ -64,7 +64,7 @@ Version 1 stays compatible:
 | --- | --- |
 | `cargo test --manifest-path core/Cargo.toml --locked` | the core and the schema disagree about names, limits, defaults, or a request, or a test receives output that the schema does not describe |
 | `yarn typecheck` | an SDK type differs from the schema; the error names the type |
-| `yarn workspace harness-bridge test` | generated files are out of date |
+| `yarn workspace local-harness-bridge test` | generated files are out of date |
 
 `core/tests/protocol.rs` lists the rules that JSON Schema cannot express, and `packages/node/test/protocol-types.ts` the
 places where the SDK deliberately differs. Extend those lists only for such cases. `yarn verify` includes every check
@@ -107,5 +107,5 @@ All packages share one version.
 4. Merge, then push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
 5. The Release workflow verifies the tag and attaches macOS and Linux binaries to a draft release. Review and publish it.
 6. To publish the SDK to npm, run `npm publish` from `packages/node`. The package is built automatically.
-7. Until the first release, `README.md`, `docs/NODE_SERVER.md`, and `packages/node/README.md` say that nothing is
-   published. Replace their build steps with the release binaries and `npm install harness-bridge`.
+7. Until the first release, `README.md`, `docs/LOCAL_APPS.md`, and `packages/node/README.md` say that nothing is
+   published. Replace their build steps with the release binaries and `npm install local-harness-bridge`.

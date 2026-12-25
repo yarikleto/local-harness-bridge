@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to Harness Bridge. All packages share one version. Before 1.0, minor versions may contain breaking changes.
+Notable changes to Local Harness Bridge. All packages share one version. Before 1.0, minor versions may contain breaking changes.
 
 ## [0.3.0] - Unreleased
 
@@ -12,7 +12,7 @@ The first tagged release.
 - Docker isolation by default, with read-only, edit, and full permission levels.
 - Subscription checks before each run; API-key billing requires explicit opt-in.
 - A version 1 JSONL protocol (`hbridge rpc`) for use from any language.
-- The `harness-bridge` Node.js SDK with streaming, cancellation, pools, and reusable native workers.
+- The `local-harness-bridge` Node.js SDK with streaming, cancellation, pools, and reusable native workers.
 - Image attachments through `RunSpec.images`.
 - Structured output, session resume, configuration profiles, and managed Git worktrees.
 - Descriptions for every `hbridge run` option in `--help`.
@@ -23,7 +23,7 @@ The first tagged release.
   reach a branch. The result lists the refs in `commits`, and `hbridge import-commits` repeats an interrupted import.
 - `--attach` for images, `images` in profiles, and `--env KEY` to copy a variable from the shell.
 - `sandbox.blockedNetworks` / `--block-network` to block more addresses for Docker agents.
-- An opt-in audit log of finished runs (`HBRIDGE_AUDIT_LOG`), a `label` / `--label` that names the client in it, and
+- An opt-in audit log of finished runs (`HBRIDGE_AUDIT_LOG`), a `label` / `--label` that names the application in it, and
   `hbridge stats` to summarize it.
 - `newRepositories` in the result lists directories that gained a `.git` entry during a Docker run. `complete: false`
   means that there may be more, and that existing repositories may have been unprotected.
@@ -36,11 +36,16 @@ The first tagged release.
 
 After an update from an earlier version:
 
+- Use the new names. The Node.js package is `local-harness-bridge`. `LLMB_CONFIG`, `LLMB_CLAUDE_BIN`, and `LLMB_CODEX_BIN`
+  are now `HBRIDGE_CONFIG`, `HBRIDGE_CLAUDE_BIN`, and `HBRIDGE_CODEX_BIN`, the agent image is `hbridge-agent`, Docker
+  homes are volumes named `hbridge-home-<name>`, and new worktree branches start with `hbridge/`. The old names are not read.
+- Move `~/.config/llm-bridge` and `~/.local/share/llm-bridge` to `hbridge` in the same directories. Afterwards run
+  `git worktree repair <path>` in the repository for each managed worktree.
 - Rebuild the agent image with `hbridge docker build`. The old one lacks a tool for the network restrictions, so runs
   fail.
-- Sign in once per project, or pass `--home default` to keep using the login and sessions of earlier versions. Each
+- Sign in once per project, or once with `--home default` and pass it to share that login between projects. Each
   project now has its own Docker home, and `docker login` and `doctor` use the one of the current directory. Set
-  `sandbox.home` for services and temporary workspaces. On Linux, an existing home first has to be [given to your
+  `sandbox.home` for temporary workspaces. On Linux, an existing home first has to be [given to your
   user](docs/REFERENCE.md#privileges-and-ownership).
 - Set `timeoutMs`, `sandbox.memory`, or `sandbox.cpus` for larger tasks: runs stop after 60 minutes, and containers are
   limited to 4 GB of memory and 2 CPUs. `0` removes a limit. `sandbox.memory` now includes swap.
@@ -56,6 +61,9 @@ After an update from an earlier version:
 
 Other changes:
 
+- The project is now called Local Harness Bridge and is documented for local applications of one person. The guide for
+  production services is gone, and [acceptable use](docs/REFERENCE.md#acceptable-use) explains the providers' rules for
+  subscriptions.
 - Containers run without capabilities or privilege escalation and with a process limit.
 - Docker runs start faster, because the login check no longer needs a container of its own.
 - Host runs drop inherited variables that look like credentials. Pass those that the agent needs with `env`.

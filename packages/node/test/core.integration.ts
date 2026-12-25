@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createClient as createPublishedClient } from 'harness-bridge';
+import { createClient as createPublishedClient } from 'local-harness-bridge';
 import { createClient, type AgentEvent, type Harness, type RunSpec } from '../src/index.ts';
 
 const coreBin =

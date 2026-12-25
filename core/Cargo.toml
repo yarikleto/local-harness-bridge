@@ -1,11 +1,11 @@
 [package]
-name = "harness-bridge-core"
+name = "local-harness-bridge-core"
 version = "0.3.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Language-independent native core for subscription-backed coding agents"
 license = "MIT"
-repository = "https://github.com/yarikleto/harness-bridge"
+repository = "https://github.com/yarikleto/local-harness-bridge"
 readme = "README.md"
 keywords = ["claude", "codex", "agent", "sandbox", "cli"]
 categories = ["command-line-utilities", "development-tools"]

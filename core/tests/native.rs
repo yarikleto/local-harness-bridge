@@ -1,7 +1,7 @@
 //! Native regression coverage: provider subprocesses never depend on a JS runtime.
 mod protocol_schema;
 
-use harness_bridge_core::execution::execute;
+use local_harness_bridge_core::execution::execute;
 use protocol_schema::assert_described;
 use serde_json::{Value, json};
 use std::{
@@ -632,7 +632,7 @@ async fn cli_timeout_replaces_the_configured_one_and_zero_removes_it() {
             .arg(&config)
             .args(timeout_flags)
             .arg("fixture request")
-            .env("LLMB_CLAUDE_BIN", fixture())
+            .env("HBRIDGE_CLAUDE_BIN", fixture())
             .stdin(Stdio::null())
             .kill_on_drop(true);
         let output = timeout(Duration::from_secs(12), command.output())

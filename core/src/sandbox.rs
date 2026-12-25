@@ -25,7 +25,7 @@ use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 use tokio::time::{Instant, timeout};
 
-pub const DEFAULT_IMAGE: &str = "llmb-agent";
+pub const DEFAULT_IMAGE: &str = "hbridge-agent";
 /// Persistent volume with provider logins and sessions.
 pub const CONTAINER_HOME: &str = "/home/node";
 const SUPERVISOR: &str = include_str!("../docker/supervise.sh");
@@ -129,7 +129,7 @@ pub async fn plan_launch(
     let options = &container.options;
     let harness = provider.name;
     let name = format!(
-        "llmb-{harness}-{}",
+        "hbridge-{harness}-{}",
         &uuid::Uuid::new_v4().simple().to_string()[..8]
     );
     let mut args = vec!["create".to_owned(), "--name".into(), name.clone()];
@@ -229,11 +229,11 @@ pub(crate) fn without_api_keys() -> Vec<String> {
 fn ownership_labels(harness: &str) -> Vec<String> {
     vec![
         "--label".into(),
-        "llmb=1".into(),
+        "hbridge=1".into(),
         "--label".into(),
-        format!("llmb.pid={}", std::process::id()),
+        format!("hbridge.pid={}", std::process::id()),
         "--label".into(),
-        format!("llmb.harness={harness}"),
+        format!("hbridge.harness={harness}"),
     ]
 }
 
@@ -286,7 +286,7 @@ fn environment_flags(
         return Ok(None);
     }
     let failed = |e: std::io::Error| format!("could not write the container environment: {e}");
-    let mut file = NamedTempFile::with_prefix("llmb-env-").map_err(failed)?;
+    let mut file = NamedTempFile::with_prefix("hbridge-env-").map_err(failed)?;
     file.write_all(lines.as_bytes()).map_err(failed)?;
     args.extend([
         "--env-file".into(),

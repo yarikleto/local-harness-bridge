@@ -124,9 +124,9 @@ async fn an_unlisted_provider_gets_containers_of_its_own() {
     )
     .await
     .unwrap();
-    assert!(plan.name.starts_with("llmb-acme-"), "{}", plan.name);
+    assert!(plan.name.starts_with("hbridge-acme-"), "{}", plan.name);
     let created = &plan.create_args;
-    assert!(created.contains(&"llmb.harness=acme".to_owned()));
+    assert!(created.contains(&"hbridge.harness=acme".to_owned()));
     assert!(created.windows(2).any(|pair| pair == ["-e", "ACME_TOKEN"]));
     assert!(created.ends_with(&["acme-agent".to_owned(), args[0].clone()]));
     let query = container_login::query_args(&plan.name, task.provider, &["ACME_TOKEN"]);

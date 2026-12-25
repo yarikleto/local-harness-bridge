@@ -1,5 +1,5 @@
 //! `sandbox.blockedNetworks` as callers see it: spec validation, configuration profiles, and the CLI flag.
-use harness_bridge_core::run_spec::RunSpec;
+use local_harness_bridge_core::run_spec::RunSpec;
 use serde_json::{Value, json};
 use std::process::{Command, Output, Stdio};
 
@@ -41,7 +41,7 @@ fn ranges_are_rejected_when_an_explicit_network_would_ignore_them() {
 /// Runs the CLI with `sandbox` as the user's configured default. Every case here fails before Docker is needed.
 fn hbridge(sandbox: Value, args: &[&str]) -> Output {
     let root = tempfile::tempdir().unwrap();
-    let config = root.path().join("llm-bridge");
+    let config = root.path().join("hbridge");
     std::fs::create_dir(&config).unwrap();
     let defaults = json!({"defaults":{"harness":"claude","sandbox":sandbox}});
     std::fs::write(config.join("config.json"), defaults.to_string()).unwrap();
@@ -49,7 +49,7 @@ fn hbridge(sandbox: Value, args: &[&str]) -> Output {
         .args(["run", "--format", "json"])
         .args(args)
         .env("XDG_CONFIG_HOME", root.path())
-        .env_remove("LLMB_CONFIG")
+        .env_remove("HBRIDGE_CONFIG")
         // Without a Docker client on PATH, a missed validation cannot start a container.
         .env("PATH", root.path())
         .stdin(Stdio::null())

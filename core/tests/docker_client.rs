@@ -39,7 +39,7 @@ case "$1 $2" in
   provider "$container" "$@" ;;
 "start -a")
   # Everything behind the image has no spaces, except for the script that looks for nft.
-  command=$(sed 's/.* llmb-agent //' "$here/$3")
+  command=$(sed 's/.* hbridge-agent //' "$here/$3")
   case $command in *nft*) exit ;; esac
   provider "$3" $command ;;
 "start -ai")
@@ -104,8 +104,8 @@ impl Fixture {
             .env("PATH", format!("{}:{path}", self.root.display()))
             .env("PROVIDER_FIXTURE", provider)
             .env("XDG_CONFIG_HOME", self.root.join("config"))
-            .env_remove("LLMB_CONFIG")
-            .env_remove("LLMB_CLAUDE_BIN")
+            .env_remove("HBRIDGE_CONFIG")
+            .env_remove("HBRIDGE_CLAUDE_BIN")
             .env_remove("CLAUDE_CODE_OAUTH_TOKEN")
             .stdin(Stdio::null());
         command
@@ -262,7 +262,7 @@ fn a_missing_image_comes_with_advice() {
     let fixture = Fixture::new();
     let stderr = |output: Output| String::from_utf8(output.stderr).unwrap();
     for (image, advice) in [
-        ("llmb-agent", "; build it with `hbridge docker build`"),
+        ("hbridge-agent", "; build it with `hbridge docker build`"),
         (
             "mine",
             "; build or pull it yourself, because hbridge never pulls images",

@@ -33,4 +33,4 @@ ENV HOME=/home/node \
 # Created here so fresh named volumes mounted on them inherit node ownership.
 RUN mkdir -p /home/node/.claude /home/node/.codex
 WORKDIR /home/node
-LABEL llmb.image="1"
+LABEL hbridge.image="1"

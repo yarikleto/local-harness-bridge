@@ -44,7 +44,7 @@ impl Fixture {
             .env("PATH", "/usr/bin:/bin")
             .env("HBRIDGE_AUDIT_LOG", self.path("audit.jsonl"))
             .env("XDG_CONFIG_HOME", self.path("config"))
-            .env_remove("LLMB_CONFIG")
+            .env_remove("HBRIDGE_CONFIG")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

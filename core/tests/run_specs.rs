@@ -26,7 +26,7 @@ answer() {
   echo '{"type":"turn.completed"}'
 }
 save_schema() {
-  for schema in "$TMPDIR"/llmb-*/output-schema.json "$TMPDIR/../output-schema.json"; do
+  for schema in "$TMPDIR"/hbridge-*/output-schema.json "$TMPDIR/../output-schema.json"; do
     [ ! -f "$schema" ] || cp "$schema" "$RECORD_DIR/schema"
   done
 }
@@ -299,10 +299,10 @@ fn normalize(outcome: &str, root: &Path) -> Value {
         .replace(root.to_str().unwrap(), "$ROOT")
         .replace(&"x".repeat(ARGUMENT_LIMIT), "$LONGEST");
     for (pattern, name) in [
-        (r"\$ROOT/tmp/llmb-env-\w+", "$$ENV_FILE"),
-        (r"\$ROOT/tmp/llmb-\w+", "$$SCRATCH"),
-        (r"llmb-(claude|codex)-[0-9a-f]{8}\b", "$$CONTAINER"),
-        (r"\bllmb\.pid=\d+", "llmb.pid=$$PID"),
+        (r"\$ROOT/tmp/hbridge-env-\w+", "$$ENV_FILE"),
+        (r"\$ROOT/tmp/hbridge-\w+", "$$SCRATCH"),
+        (r"hbridge-(claude|codex)-[0-9a-f]{8}\b", "$$CONTAINER"),
+        (r"\bhbridge\.pid=\d+", "hbridge.pid=$$PID"),
         // The prompt names images by their path, whose length differs. A wrong number shows in the recorded stdin.
         (r"(/run/hbridge/environment) \d+", "$1 $$PROMPT_BYTES"),
         (

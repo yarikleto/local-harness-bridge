@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createClient } from 'harness-bridge';
+import { createClient } from 'local-harness-bridge';
 import { createExampleApp } from '../src/express.mjs';
 
 const bin = fileURLToPath(new URL('../../../packages/node/test/fixtures/fake-core.mjs', import.meta.url));

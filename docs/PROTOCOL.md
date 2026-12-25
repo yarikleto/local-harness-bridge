@@ -140,9 +140,9 @@ A run. The core reports a problem with it as an `invalid_spec` error in the fina
 | `allowApiKeys?` | `boolean` | Keep provider API keys and endpoints in the provider's environment. Default `false`. |
 | `requireSubscription?` | `boolean` | Check the login before the run, and stop the run if the provider reports API billing. Defaults to the opposite of `allowApiKeys`. |
 | `extraArgs?` | `string[]` | Trusted arguments for the provider's command line. Never forward untrusted input. Claude rejects `--settings`, `--setting-sources`, and `--bare` while a subscription is required. Default `[]`. |
-| `bin?` | `string` | Path or name of the provider's executable for runs on the host. Relative paths are resolved like `cwd`, and plain names are looked up in `PATH`. Defaults to `LLMB_CLAUDE_BIN` or `LLMB_CODEX_BIN`, then to the provider's name. |
+| `bin?` | `string` | Path or name of the provider's executable for runs on the host. Relative paths are resolved like `cwd`, and plain names are looked up in `PATH`. Defaults to `HBRIDGE_CLAUDE_BIN` or `HBRIDGE_CODEX_BIN`, then to the provider's name. |
 | `sandbox?` | `false \| DockerSandbox` | Where the run executes: Docker with these options, or `false` for the host. Default `{"kind":"docker"}`. |
-| `label?` | `string` | Client or tenant for the operator's audit log: letters, digits, `.`, `_`, and `-`, starting with a letter or digit. It has no other effect and never reaches the provider. At most 64 characters. |
+| `label?` | `string` | Application or task that starts the run, for the audit log: letters, digits, `.`, `_`, and `-`, starting with a letter or digit. It has no other effect and never reaches the provider. At most 64 characters. |
 
 <!-- /schema -->
 
@@ -165,7 +165,7 @@ Options of the container for a run.
 | Field | Type | Description |
 | --- | --- | --- |
 | `kind` | `"docker"` | Selects Docker. |
-| `image?` | `string` | Local image that contains the provider CLIs, built by `hbridge docker build`. It is never pulled. Default `"llmb-agent"`. |
+| `image?` | `string` | Local image that contains the provider CLIs, built by `hbridge docker build`. It is never pulled. Default `"hbridge-agent"`. |
 | `home?` | `string` | Name of the Docker home, the volume with provider logins and sessions. Defaults to the home of the project that contains `cwd`, or to `default` without `cwd`. |
 | `network?` | `string` | `docker run --network` value, used without restrictions. By default the agent reaches only the public internet, without the addresses of the machine that runs the core. Conflicts with `blockedNetworks`. |
 | `blockedNetworks?` | `string[]` | IP addresses or CIDR ranges to block besides the defaults. A range must not have bits set after its prefix. Conflicts with an explicit network, also one in `dockerArgs`. At most 1024 entries. Default `[]`. |
@@ -179,7 +179,7 @@ Options of the container for a run.
 
 `home` names the Docker volume with provider logins and sessions. When it is omitted, the core derives a name from
 `cwd`: one per Git repository, including its worktrees and subdirectories, or one per directory outside Git. Without
-`cwd` it is `default`, the home that every project shared in earlier versions; request it explicitly to keep using it.
+`cwd` it is `default`, which projects can also request explicitly to share a login.
 Set `home` when workspaces are temporary, because each new path otherwise needs its own login. An `auth` error names
 the resolved home and the login command.
 
@@ -208,7 +208,7 @@ Progress of a run. Events that come from a provider carry its record in `raw`, w
 
 <!-- /schema -->
 
-The Node SDK exports TypeScript types of events and results from `harness-bridge`.
+The Node SDK exports TypeScript types of events and results from `local-harness-bridge`.
 
 ## Results
 
@@ -374,7 +374,7 @@ The parameters and result of each method; not a message by itself. For control m
 | `worktree.remove` | Removes a managed worktree, never another checkout. Without `force`, it refuses uncommitted changes, submodules, and, with `deleteBranch`, unmerged commits. | `repo` `string`: A directory in the repository.<br>`path` `string`: The worktree's directory.<br>`options?` `object`<br>`options.deleteBranch?` `boolean`: Also delete its branch. Default `false`.<br>`options.force?` `boolean`: Discard work. Default `false`. | `null` |
 | `worktree.prune` | Removes managed directories that are no longer worktrees. Returns their paths. | `repo` `string`: A directory in the repository. | `string[]` |
 | `docker.gc` | Removes containers that interrupted runs left behind. Returns their names. If some cannot be removed, the error message ends with JSON: `removed` names and `failures`, each a `CleanupIssue`. | `object` | `string[]` |
-| `config.load` | Reads and merges configuration files. | `paths?` `string[]`: Files from lowest to highest precedence. Defaults to the user's file, then `explicit`.<br>`required?` `string[]`: Those of the files that must exist. Others are skipped when they are missing. Default `[]`.<br>`explicit?` `string`: File to add when `paths` is absent. Defaults to `LLMB_CONFIG` in the core's environment. | `config` `Config`<br>`sources` `string[]`: The files that were read. |
+| `config.load` | Reads and merges configuration files. | `paths?` `string[]`: Files from lowest to highest precedence. Defaults to the user's file, then `explicit`.<br>`required?` `string[]`: Those of the files that must exist. Others are skipped when they are missing. Default `[]`.<br>`explicit?` `string`: File to add when `paths` is absent. Defaults to `HBRIDGE_CONFIG` in the core's environment. | `config` `Config`<br>`sources` `string[]`: The files that were read. |
 | `config.resolve` | Combines the defaults, a profile, and overrides into a valid RunSpec. `env` is combined by variable; other fields are replaced. | `config` `Config`<br>`profile?` `string`: Name of a profile.<br>`overrides` `object`: RunSpec fields, including `prompt`. As in a profile, `schema` may also be a filename or JSON text. | `RunSpec` |
 | `config.schema` | Reads a JSON Schema for `schema` in a RunSpec. | `source` `string`: A filename, or the schema itself as JSON text. | `object` |
 | `protocol.info` | Describes the core. | `object` | `version` `1`: The protocol version.<br>`coreVersion` `string`: The release of the core.<br>`methods` `string[]`: Every method that the core supports. |

@@ -6,7 +6,9 @@ to repeat an awkward design.
 
 ## Architecture
 
-Harness Bridge is a native core with separate language integrations. Preserve these boundaries:
+Local Harness Bridge gives applications on one person's machine access to coding agents through that person's own
+subscription. It is not a server product: do not add features or documentation for serving several users.
+It is a native core with separate language integrations. Preserve these boundaries:
 
 | Location | Owns |
 | --- | --- |
@@ -129,7 +131,7 @@ do not introduce another JavaScript lockfile. Run commands from the repository r
 | --- | --- |
 | Rust core | `cargo fmt --manifest-path core/Cargo.toml --check`; `cargo clippy --manifest-path core/Cargo.toml --locked --all-targets -- -D warnings`; `cargo test --manifest-path core/Cargo.toml --locked` |
 | JavaScript / TypeScript style | `yarn exec biome lint .`; `yarn exec biome format .` |
-| Node.js SDK | `yarn typecheck`; `yarn build:node`; `yarn workspace harness-bridge test` |
+| Node.js SDK | `yarn typecheck`; `yarn build:node`; `yarn workspace local-harness-bridge test` |
 | RPC or SDK integration | Build the core and SDK with `yarn build`, then `yarn test:node` and `yarn test:package` |
 | Runtime or public API change across packages | `yarn verify` |
 | Docker permissions or container lifecycle | Relevant native tests plus the Docker checks below |

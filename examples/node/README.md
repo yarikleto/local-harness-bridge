@@ -1,8 +1,8 @@
 # Node.js examples
 
-These examples run inside this repository. To use the SDK in your own project, follow the [Node.js server guide](../../docs/NODE_SERVER.md).
+These examples run inside this repository. To use the SDK in your own project, follow the [local application guide](../../docs/LOCAL_APPS.md).
 
-Both examples import `harness-bridge` as an installed library. Yarn links the SDK workspace; neither example imports the Rust core or files from the SDK source directory.
+Both examples import `local-harness-bridge` as an installed library. Yarn links the SDK workspace; neither example imports the Rust core or files from the SDK source directory.
 
 From the repository root, install dependencies and build the core and SDK:
 
@@ -17,13 +17,13 @@ The examples use Docker with read-only workspace access. Build the core's agent 
 Run the command-line example:
 
 ```sh
-yarn workspace @harness-bridge/node-examples basic "Explain this repository"
+yarn workspace @local-harness-bridge/node-examples basic "Explain this repository"
 ```
 
 Run the Express server:
 
 ```sh
-EXAMPLE_WORKSPACE="$PWD" yarn workspace @harness-bridge/node-examples express
+EXAMPLE_WORKSPACE="$PWD" yarn workspace @local-harness-bridge/node-examples express
 ```
 
 In another terminal:
@@ -39,6 +39,6 @@ The server listens on localhost, accepts only a prompt, uses a fixed workspace a
 The standalone server reuses up to two native core processes and uses result-only execution, so final-response
 requests do not transport or retain intermediate events. Shutdown closes the configured client and waits for
 native process exit. When embedding `createExampleApp`, supply a configured `bridge` and own its shutdown.
-See [production services](../../docs/PRODUCTION.md) for Kubernetes termination and resource sizing.
+The server is meant for your own machine. Do not expose it to other people; see [acceptable use](../../docs/REFERENCE.md#acceptable-use).
 
 Successful runs return HTTP 200; agent failures return HTTP 502 with the `RunResult`. Empty/invalid prompts and malformed JSON return 400, full queues return 429, oversized request bodies return 413, and unsupported body encodings or charsets return 415. Unexpected application errors are logged on the server and return 500 without internal details. During shutdown the app rejects new runs with 503. When embedding `createExampleApp`, pass an `AbortSignal` as `signal` to cancel its runs during your own server shutdown.

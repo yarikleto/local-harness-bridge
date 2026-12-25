@@ -1,4 +1,4 @@
-import { isSuccessfulResult, run } from 'harness-bridge';
+import { isSuccessfulResult, run } from 'local-harness-bridge';
 import { streamToConsole } from './console-run.mjs';
 
 const job = run({

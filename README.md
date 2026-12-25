@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="docs/assets/banner.svg" alt="Harness Bridge: one interface for Claude Code and Codex" width="100%">
+<img src="docs/assets/banner.svg" alt="Local Harness Bridge: Claude Code and Codex for your local apps" width="100%">
 
-[![CI](https://github.com/yarikleto/harness-bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yarikleto/harness-bridge/actions/workflows/ci.yml)
+[![CI](https://github.com/yarikleto/local-harness-bridge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yarikleto/local-harness-bridge/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-b7410e.svg)
 ![Node.js 22.18+](https://img.shields.io/badge/node-22.18%2B-3c873a.svg)
@@ -12,13 +12,15 @@
 
 </div>
 
-Harness Bridge runs coding agents from your scripts and applications. You send Claude Code or Codex the same
-request and get the same events and the same result back, using the subscription you already pay for.
+Local Harness Bridge gives the scripts and applications on your own machine access to Claude Code and Codex, through the
+subscription you already pay for. The agents run isolated from the rest of your machine, and both take the same request
+and return the same events and result.
 
 It is a single native executable, `hbridge`, with a typed Node.js SDK and a JSONL protocol for every other language.
 
 ## Why use it
 
+- **Made for local apps.** Call an agent from a script, a local web app, or a desktop app, in any language.
 - **One interface.** The same options, events, and result shape for both providers.
 - **Your subscription.** API keys are removed from the agent's environment, and API billing needs explicit opt-in.
 - **Isolated by default.** Every run gets a fresh, unprivileged Docker container without access to your host's services
@@ -27,7 +29,14 @@ It is a single native executable, `hbridge`, with a typed Node.js SDK and a JSON
 - **Bounded by default.** A run stops after 60 minutes, and its container gets 4 GB of memory and 2 CPUs. You can
   change or remove [each limit](docs/REFERENCE.md#time-memory-and-cpu).
 - **Cleans up after itself.** Cancellation and timeouts stop the agent and remove its container before the result arrives.
-- **Built for services.** Bounded queues, reusable workers, structured output, session resume, and Git worktrees.
+- **More than a prompt.** Structured output, session resume, parallel runs, and Git worktrees.
+
+## What it is not for
+
+Local Harness Bridge is for one person who uses their own subscription on their own machine. Do not use a subscription to
+serve other people, for example from a public server or a VPS. Anthropic does not permit it and may enforce that without
+notice, and OpenAI warns against exposing Codex publicly. Such services need API keys. See
+[acceptable use](docs/REFERENCE.md#acceptable-use) for the details and the providers' own rules.
 
 ## Install
 
@@ -37,15 +46,15 @@ There are no published releases yet, so build `hbridge` from a checkout. You nee
 [Rust toolchain](https://rustup.rs) (1.85 or newer):
 
 ```bash
-git clone https://github.com/yarikleto/harness-bridge
-cd harness-bridge
+git clone https://github.com/yarikleto/local-harness-bridge
+cd local-harness-bridge
 cargo install --path core --locked
 ```
 
 This installs `hbridge` into `~/.cargo/bin`. It needs neither Rust nor Node.js at runtime.
 
-To call agents from a Node.js application, follow [Use Harness Bridge in your Node.js server](docs/NODE_SERVER.md)
-instead. It covers this step too.
+To call agents from a Node.js application, follow [Connect a local application](docs/LOCAL_APPS.md) instead. It covers
+this step too.
 
 ## Quick start
 
@@ -105,14 +114,14 @@ so read [how permissions differ on the host](docs/REFERENCE.md#permission-levels
 ## Node.js
 
 > [!NOTE]
-> The SDK is not on npm yet, so `npm install harness-bridge` fails. The
-> [Node.js server guide](docs/NODE_SERVER.md) shows how to build and install it, with a complete server to copy.
+> The SDK is not on npm yet, so `npm install local-harness-bridge` fails. The
+> [local application guide](docs/LOCAL_APPS.md) shows how to build and install it, with a complete app to copy.
 
 The SDK starts the `hbridge` program, which must be installed on the same machine. It finds it through
 `createClient({ bin })`, then `HBRIDGE_BIN`, then your `PATH`.
 
 ```ts
-import { createClient, isSuccessfulResult } from 'harness-bridge';
+import { createClient, isSuccessfulResult } from 'local-harness-bridge';
 
 const bridge = createClient();
 const job = bridge.run({
@@ -132,7 +141,7 @@ if (!isSuccessfulResult(result)) console.error(result.error ?? result.cleanupIss
 ```
 
 Use `runToCompletion()` when you only need the final result, `createPool()` to limit concurrency, and `job.abort()` or
-an `AbortSignal` to cancel. The [examples](examples/node) include a streaming script and an Express service.
+an `AbortSignal` to cancel. The [examples](examples/node) include a streaming script and a local Express app.
 
 ## Other languages
 
@@ -151,8 +160,8 @@ example to generate types.
 ```mermaid
 flowchart LR
   cli[Command line] --> core
-  node[Node.js SDK] -- JSONL --> core
-  other[Any language] -- JSONL --> core
+  node[Your Node.js app] -- SDK --> core
+  other[Your app in any language] -- JSONL --> core
   core["hbridge<br/>validation, permissions,<br/>billing checks, cleanup"] --> docker
   subgraph docker [Fresh Docker container]
     claude[Claude Code]
@@ -166,9 +175,8 @@ All execution policy lives in the Rust core, so every integration gets the same 
 
 | Guide | What it covers |
 | --- | --- |
-| [Node.js server guide](docs/NODE_SERVER.md) | From an empty project to a working endpoint, step by step |
-| [Reference](docs/REFERENCE.md) | Every option, exit codes, events, authentication, configuration profiles |
-| [Production services](docs/PRODUCTION.md) | Worker pools, queue limits, audit log, shutdown, Kubernetes |
+| [Connect a local application](docs/LOCAL_APPS.md) | From an empty project to a working local app, step by step |
+| [Reference](docs/REFERENCE.md) | Every option, exit codes, events, acceptable use, configuration profiles |
 | [Protocol](docs/PROTOCOL.md) | The JSONL contract for SDK authors |
 | [Node.js SDK](packages/node/README.md) | Client options, pools, errors |
 | [Changelog](CHANGELOG.md) | What changed in each version |
@@ -176,7 +184,9 @@ All execution policy lives in the Rust core, so every integration gets the same 
 ## Limitations
 
 - Windows is not supported.
-- Provider CLIs change independently. Harness Bridge is tested against recordings from Claude Code 2.1.296 and
+- Agents in Docker cannot call your app or other services on your machine, unless you lift
+  [all network restrictions](docs/REFERENCE.md#network).
+- Provider CLIs change independently. Local Harness Bridge is tested against recordings from Claude Code 2.1.296 and
   Codex 0.162.0, and the Docker image pins those versions.
 - The project is pre-1.0, so minor versions may contain breaking changes.
 
@@ -184,5 +194,5 @@ All execution policy lives in the Rust core, so every integration gets the same 
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, and [SECURITY.md](SECURITY.md) to report a vulnerability.
 
-Licensed under the [MIT License](LICENSE). Harness Bridge is an independent project, not affiliated with or endorsed
-by Anthropic or OpenAI. Your use of each provider remains subject to its terms.
+Licensed under the [MIT License](LICENSE). Local Harness Bridge is an independent project, not affiliated with or
+endorsed by Anthropic or OpenAI. Your use of each provider remains subject to its terms.

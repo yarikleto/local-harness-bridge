@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import express from 'express';
-import { createClient, isSuccessfulResult } from 'harness-bridge';
+import { createClient, isSuccessfulResult } from 'local-harness-bridge';
 import { runForResponse, respondToError } from './http-run.mjs';
 import { serveUntilShutdown } from './server.mjs';
 

@@ -1,9 +1,9 @@
 use clap::{Args, Parser, Subcommand};
-use harness_bridge_core::limits::ContainerLimits;
-use harness_bridge_core::problem::{ErrorKind, Problem};
-use harness_bridge_core::run_spec::{self, Harness, Permission, RunSpec};
-use harness_bridge_core::stop_signals::cancel_on_signal;
-use harness_bridge_core::{
+use local_harness_bridge_core::limits::ContainerLimits;
+use local_harness_bridge_core::problem::{ErrorKind, Problem};
+use local_harness_bridge_core::run_spec::{self, Harness, Permission, RunSpec};
+use local_harness_bridge_core::stop_signals::cancel_on_signal;
+use local_harness_bridge_core::{
     agent_image, audit, commits, config, execution, homes, management, rpc, sandbox, terminal,
 };
 use serde_json::{Value, json};
@@ -152,7 +152,7 @@ struct Run {
     /// Extra provider environment variable as KEY=VALUE, or KEY to copy it from this shell (repeatable).
     #[arg(long)]
     env: Vec<String>,
-    /// Name of the client or tenant for the audit log; the provider never receives it.
+    /// Name of the application or task for the audit log; the provider never receives it.
     #[arg(long)]
     label: Option<String>,
     /// Permit API-key billing; subscriptions are required by default.
@@ -191,18 +191,18 @@ enum Docker {
     /// Build the agent image from the embedded Dockerfile.
     Build {
         /// Name of the image to build.
-        #[arg(long, default_value = "llmb-agent")]
+        #[arg(long, default_value = "hbridge-agent")]
         image: String,
     },
     /// Sign in to a provider for Docker runs of the project in the current directory.
     Login {
         #[arg(help = format!("Provider to sign in to: {}", harness_names()))]
         harness: String,
-        /// Sign in to this home instead; `default` is the one shared by earlier versions.
+        /// Sign in to this home instead; projects can share `default`.
         #[arg(long)]
         home: Option<String>,
         /// Image that contains the provider CLI.
-        #[arg(long, default_value = "llmb-agent")]
+        #[arg(long, default_value = "hbridge-agent")]
         image: String,
     },
     /// Remove containers left behind by interrupted runs.
@@ -280,7 +280,7 @@ async fn stdin_text() -> Result<String, String> {
 }
 fn load_profiles(explicit: Option<&str>) -> Result<Value, String> {
     let paths = config::paths(explicit);
-    let required = if explicit.is_some() || std::env::var("LLMB_CONFIG").is_ok() {
+    let required = if explicit.is_some() || std::env::var("HBRIDGE_CONFIG").is_ok() {
         paths.last().cloned().into_iter().collect::<Vec<_>>()
     } else {
         vec![]

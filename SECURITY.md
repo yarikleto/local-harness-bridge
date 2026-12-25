@@ -3,20 +3,22 @@
 ## Reporting a vulnerability
 
 Report vulnerabilities privately through
-[GitHub security advisories](https://github.com/yarikleto/harness-bridge/security/advisories/new).
+[GitHub security advisories](https://github.com/yarikleto/local-harness-bridge/security/advisories/new).
 Do not open a public issue. Include the version (`hbridge --version`), the steps to reproduce, and the impact.
 
 Security fixes are made for the latest version only.
 
 ## Security model
 
+hbridge is designed for one person on their own machine. It does not separate several users from each other.
+
 - Docker is the default boundary. Mounts enforce the requested workspace access, and a Docker failure never falls back
   to the host.
 - With `--local` or `sandbox: false` there is no independent filesystem boundary, only the provider's own controls.
 - By default an agent in Docker reaches the public internet but not the host, private networks, or cloud metadata.
   A read-only agent can still send what it reads over the network. hbridge blocks the addresses on the interfaces of
-  the machine it runs on; a public address mapped by NAT or a remote Docker host must be listed in
-  `sandbox.blockedNetworks`. An explicit `sandbox.network` removes these restrictions.
+  the machine it runs on; your router's public address, another address mapped by NAT, or a remote Docker host must be
+  listed in `sandbox.blockedNetworks`. An explicit `sandbox.network` removes these restrictions.
 - Runs stop after 60 minutes, and containers are limited to 4 GB of memory, 2 CPUs, and 4096 processes, unless the caller
   changes this. Disk space is not limited, and host runs have only the time limit.
 - The `.git` of a workspace is read-only for an agent in Docker, and so are those of all repositories that exist below a
@@ -36,12 +38,14 @@ Security fixes are made for the latest version only.
   replace them. Settings, hooks, and MCP servers found there are not loaded, but Codex still reads an `AGENTS.md`.
   By default each project has its own home, and files that an agent writes in its workspace cannot select another
   project's. All branches and worktrees of a repository share one. Runs without a `cwd`, and runs that name the same
-  `home`, share theirs, so use a separate `home` for each trust level and each client of a service.
+  `home`, share theirs, so use a separate `home` for each trust level.
 - `--local` drops variables that look like credentials, but the agent can still read credential files on the machine.
-- The optional audit log contains client labels, host directories, models, permissions, images, homes, network names,
+- The optional audit log contains labels, host directories, models, permissions, images, homes, network names,
   session IDs, token usage, and outcomes. It never contains prompts, answers, error messages, environment values, schemas,
   provider or Docker arguments, or stderr. It is created with mode 0600. Agents in Docker cannot reach it unless
   it lies in a mounted directory, but a `--local` agent runs as the same user and can change it.
+- Access to the Docker daemon is equivalent to root on its host. Every program that can start hbridge has it, so do not
+  expose hbridge or your app's endpoints to a network.
 - `extraArgs`, `dockerArgs`, `env`, `mounts`, `blockedNetworks`, and the management methods are trusted input. Never fill
   them from user requests.
 

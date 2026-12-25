@@ -1,7 +1,7 @@
 //! Offline regression coverage for native configuration and managed Git ownership.
 mod protocol_schema;
 
-use harness_bridge_core::config;
+use local_harness_bridge_core::config;
 use protocol_schema::assert_described;
 use serde_json::{Value, json};
 use std::fs;
@@ -13,7 +13,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 fn temp_root() -> tempfile::TempDir {
     tempfile::Builder::new()
-        .prefix("llmb native management ")
+        .prefix("hbridge native management ")
         .tempdir()
         .unwrap()
 }
@@ -77,7 +77,7 @@ impl Rpc {
             .env("XDG_CONFIG_HOME", root.join("config"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env_remove("LLMB_CONFIG")
+            .env_remove("HBRIDGE_CONFIG")
             .env_remove("GIT_DIR")
             .env_remove("GIT_WORK_TREE")
             .env_remove("GIT_INDEX_FILE")
@@ -549,13 +549,13 @@ async fn foreign_repository_checkouts_inside_a_managed_root_block_management() {
 /// Stands in for a busy daemon that is still removing an exited `--rm` container.
 const SLOW_REMOVAL_DOCKER: &str = r#"#!/bin/sh
 case "$*" in
-  *--filter*) printf 'llmb-claude-slow\t999999999\n' ;;
+  *--filter*) printf 'hbridge-claude-slow\t999999999\n' ;;
   "rm "*)
     echo attempt >>"$0.removals"
-    echo "Error response from daemon: removal of container llmb-claude-slow is already in progress" >&2
+    echo "Error response from daemon: removal of container hbridge-claude-slow is already in progress" >&2
     exit 1
     ;;
-  "ps "*) [ "$(wc -l <"$0.removals")" -ge 6 ] || echo llmb-claude-slow ;;
+  "ps "*) [ "$(wc -l <"$0.removals")" -ge 6 ] || echo hbridge-claude-slow ;;
 esac
 "#;
 
@@ -575,5 +575,5 @@ async fn cleanup_waits_for_a_removal_the_daemon_already_started() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let removed: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(removed, json!(["llmb-claude-slow"]));
+    assert_eq!(removed, json!(["hbridge-claude-slow"]));
 }

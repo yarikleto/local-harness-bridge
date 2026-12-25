@@ -26,7 +26,7 @@ try {
   await writeFile(join(scratch, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   await mkdir(join(scratch, 'node_modules'));
   execute('tar', ['-xzf', join(scratch, packed.filename), '-C', join(scratch, 'node_modules')]);
-  await rename(join(scratch, 'node_modules/package'), join(scratch, 'node_modules/harness-bridge'));
+  await rename(join(scratch, 'node_modules/package'), join(scratch, 'node_modules/local-harness-bridge'));
   const fixture = join(scratch, 'codex-fixture');
   await writeFile(
     fixture,
@@ -39,7 +39,7 @@ printf '%s\\n' '{"type":"thread.started","thread_id":"test-session"}' '{"type":"
   await chmod(fixture, 0o755);
   await writeFile(
     join(scratch, 'consumer.ts'),
-    `import { createClient, run, runToCompletion, createPool, isSuccessfulResult, type RunSpec, type AgentEvent, type RunResult } from 'harness-bridge';
+    `import { createClient, run, runToCompletion, createPool, isSuccessfulResult, type RunSpec, type AgentEvent, type RunResult } from 'local-harness-bridge';
 const spec: RunSpec = { harness: 'codex', prompt: 'test', sandbox: false };
 const client = createClient({ bin: '/hbridge' });
 const result: Promise<RunResult> = client.runToCompletion(spec);
@@ -67,7 +67,7 @@ void result; void events; void run; void runToCompletion; void createPool; void 
   await writeFile(
     join(scratch, 'consumer.mjs'),
     `import assert from 'node:assert/strict';
-import { createClient, isSuccessfulResult } from 'harness-bridge';
+import { createClient, isSuccessfulResult } from 'local-harness-bridge';
 const client = createClient({ bin: process.env.HBRIDGE_BIN });
 const info = await client.request('protocol.info'); assert.equal(info.version, 1);
 const spec = {harness:'codex',prompt:'test',sandbox:false,bin:process.env.FAKE_BIN};

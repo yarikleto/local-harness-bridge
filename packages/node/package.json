@@ -1,7 +1,7 @@
 {
-  "name": "harness-bridge",
+  "name": "local-harness-bridge",
   "version": "0.3.0",
-  "description": "Run Claude Code and Codex from Node.js through one typed, streaming interface",
+  "description": "Call Claude Code and Codex from local Node.js apps through your own subscription",
   "keywords": [
     "claude-code",
     "codex",
@@ -10,13 +10,13 @@
     "sandbox",
     "docker"
   ],
-  "homepage": "https://github.com/yarikleto/harness-bridge#readme",
-  "bugs": "https://github.com/yarikleto/harness-bridge/issues",
+  "homepage": "https://github.com/yarikleto/local-harness-bridge#readme",
+  "bugs": "https://github.com/yarikleto/local-harness-bridge/issues",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yarikleto/harness-bridge.git",
+    "url": "git+https://github.com/yarikleto/local-harness-bridge.git",
     "directory": "packages/node"
   },
   "engines": {

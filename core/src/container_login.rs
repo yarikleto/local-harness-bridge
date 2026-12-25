@@ -45,11 +45,11 @@ mod tests {
     #[test]
     fn queries_drop_provider_keys_and_requested_variables() {
         let args = query_args(
-            "llmb-claude-1",
+            "hbridge-claude-1",
             Harness::Claude.provider(),
             &["CLAUDE_CODE_OAUTH_TOKEN"],
         );
-        assert_eq!(args[..2], ["exec", "llmb-claude-1"]);
+        assert_eq!(args[..2], ["exec", "hbridge-claude-1"]);
         for name in ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"] {
             assert!(args.windows(2).any(|pair| pair == ["-u", name]), "{args:?}");
         }

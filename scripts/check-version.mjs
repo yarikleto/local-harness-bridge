@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 const packageVersion = async (path) => JSON.parse(await read(path)).version;
 const crateVersion = async (path) => {
-  const match = /name = "harness-bridge-core"\nversion = "([^"]+)"/.exec(await read(path));
-  assert.ok(match, `${path} does not declare the harness-bridge-core version`);
+  const match = /name = "local-harness-bridge-core"\nversion = "([^"]+)"/.exec(await read(path));
+  assert.ok(match, `${path} does not declare the local-harness-bridge-core version`);
   return match[1];
 };
 

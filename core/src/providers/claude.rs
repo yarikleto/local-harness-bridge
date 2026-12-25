@@ -22,7 +22,7 @@ const MISSING_SESSION: &str = "No conversation found with session ID";
 pub(super) static PROVIDER: Provider = Provider {
     name: NAME,
     executable: "claude",
-    bin_variable: "LLMB_CLAUDE_BIN",
+    bin_variable: "HBRIDGE_CLAUDE_BIN",
     state: StateDirectory {
         variable: "CLAUDE_CONFIG_DIR",
         name: ".claude",

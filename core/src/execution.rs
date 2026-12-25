@@ -160,7 +160,7 @@ async fn execute_since(
     drop(spec);
     let mut result = match admitted {
         Err(problem) => failure_result(harness, problem),
-        Ok(spec) => match tempfile::Builder::new().prefix("llmb-").tempdir() {
+        Ok(spec) => match tempfile::Builder::new().prefix("hbridge-").tempdir() {
             Err(problem) => failure_result(
                 harness,
                 Problem::new(

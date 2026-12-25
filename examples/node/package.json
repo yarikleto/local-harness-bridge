@@ -1,5 +1,5 @@
 {
-  "name": "@harness-bridge/node-examples",
+  "name": "@local-harness-bridge/node-examples",
   "version": "0.3.0",
   "private": true,
   "type": "module",
@@ -13,6 +13,6 @@
   },
   "dependencies": {
     "express": "^5.1.0",
-    "harness-bridge": "workspace:*"
+    "local-harness-bridge": "workspace:*"
   }
 }

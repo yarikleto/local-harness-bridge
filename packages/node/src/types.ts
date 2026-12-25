@@ -66,12 +66,12 @@ export interface RunSpec {
    * `--setting-sources`, and `--bare` while a subscription is required.
    */
   extraArgs?: string[];
-  /** Local binary path or name when sandbox is false; defaults to `$LLMB_<HARNESS>_BIN` or the harness name. */
+  /** Local binary path or name when sandbox is false; defaults to `$HBRIDGE_<HARNESS>_BIN` or the harness name. */
   bin?: string;
   /** Docker by default. Supply options to customize the container, or false to explicitly run locally. */
   sandbox?: DockerSandbox | false;
   /**
-   * Client or tenant this run belongs to, copied to the operator's audit log and never sent to the provider.
+   * Application or task that starts this run, copied to the audit log and never sent to the provider.
    * 1 to 64 letters, digits, `.`, `_`, and `-`, starting with a letter or digit.
    */
   label?: string;
@@ -81,14 +81,13 @@ export interface RunSpec {
 
 export interface DockerSandbox {
   kind: 'docker';
-  /** Local image with the provider CLIs; never pulled. Defaults to `llmb-agent`, built by `hbridge docker build`. */
+  /** Local image with the provider CLIs; never pulled. Defaults to `hbridge-agent`, built by `hbridge docker build`. */
   image?: string;
   /**
    * Name of the persistent volume with provider logins and session files. Runs sharing a home share logins and can
    * resume each other's sessions. Defaults to a home of the project that contains `cwd`: one per Git repository,
-   * including its worktrees, or one per directory outside Git. `default` is the home that every project shared in
-   * earlier versions. Set it explicitly for temporary workspaces, which would otherwise each need a login, and use one
-   * per client in a service.
+   * including its worktrees, or one per directory outside Git. Name one, such as `default`, to share a
+   * login between projects, or for temporary workspaces, which would otherwise each need a login.
    */
   home?: string;
   /**

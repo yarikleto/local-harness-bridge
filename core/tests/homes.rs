@@ -21,7 +21,7 @@ create)
   for argument; do
     case "$argument" in
     -w) kind=run ;;
-    type=volume,source=llmb-home-*) home=${argument#type=volume,source=llmb-home-} ;;
+    type=volume,source=hbridge-home-*) home=${argument#type=volume,source=hbridge-home-} ;;
     esac
   done
   echo "${home%%,*}" >"$FAKE_DOCKER_LOG-$3"
@@ -93,7 +93,7 @@ impl Fixture {
                 format!("{}:{path}", self.root.join("bin").display()),
             )
             .env("XDG_CONFIG_HOME", self.root.join("config"))
-            .env_remove("LLMB_CONFIG")
+            .env_remove("HBRIDGE_CONFIG")
             .env("FAKE_DOCKER_LOG", self.root.join("log"))
             .env("FAKE_LOGIN", logged_in.to_string())
             .env("FAKE_ANSWER", answer)

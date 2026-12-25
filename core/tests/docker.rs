@@ -2,8 +2,8 @@
 //! Set HBRIDGE_TEST_DOCKER_IMAGE to that image; see tests/docker-fixture/Dockerfile.
 mod protocol_schema;
 
-use harness_bridge_core::execution::execute;
-use harness_bridge_core::homes;
+use local_harness_bridge_core::execution::execute;
+use local_harness_bridge_core::homes;
 use protocol_schema::assert_described;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
@@ -636,7 +636,7 @@ async fn ownership_mismatches_are_reported_before_the_provider_starts() {
     host(
         &root,
         &format!(
-            "docker run --rm --user 0 --volume llmb-home-{home}:/home/node --entrypoint chown {} 0:0 /home/node",
+            "docker run --rm --user 0 --volume hbridge-home-{home}:/home/node --entrypoint chown {} 0:0 /home/node",
             image()
         ),
     );
@@ -729,7 +729,7 @@ mod ownership {
 fn containers_of(pid: u32) -> String {
     host(
         Path::new("/"),
-        &format!("docker ps --quiet --filter label=llmb.pid={pid}"),
+        &format!("docker ps --quiet --filter label=hbridge.pid={pid}"),
     )
 }
 

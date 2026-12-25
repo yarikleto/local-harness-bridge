@@ -11,7 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use tokio::time::timeout;
 
-/// Home of runs without a workspace. Every project used it before homes were separate.
+/// Home of runs without a workspace, and the name that projects use by convention to share a login.
 pub const SHARED_HOME: &str = "default";
 /// Keeps names readable and far below the 255 bytes that Docker's volume directory allows for a name.
 const SLUG_LIMIT: usize = 40;
@@ -55,7 +55,7 @@ impl Home {
     }
 
     pub fn volume(&self) -> String {
-        format!("llmb-home-{}", self.0)
+        format!("hbridge-home-{}", self.0)
     }
 }
 
@@ -102,8 +102,8 @@ pub(crate) fn explain_missing_session(problem: Problem, placement: &Placement) -
     let home = home.name();
     let explanation = format!(
         "{message}; sessions exist only in the Docker home that created them, and this run used \"{home}\". \
-         Choose another with sandbox.home (--home), such as \"{SHARED_HOME}\", which every project shared in \
-         earlier versions"
+         Choose another with sandbox.home (--home), such as \"{SHARED_HOME}\", which projects can \
+         share"
     );
     Problem::new(problem.kind, explanation)
 }
@@ -343,7 +343,7 @@ mod tests {
             assert_eq!(readable, slug, "{directory}");
             assert_eq!(hash.len(), HASH_LENGTH);
             assert_eq!(Home::named(name.name()).as_ref(), Some(&name));
-            assert!(name.volume().len() <= 64, "{name:?}");
+            assert!(name.volume().len() <= 66, "{name:?}");
         }
         assert_ne!(
             Home::of_project(Path::new("/a/проект")),

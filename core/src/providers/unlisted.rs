@@ -29,7 +29,7 @@ printf '{"kind":"answer","text":"%s for %s"}\n' "$*" "$prompt"
 pub static PROVIDER: Provider = Provider {
     name: "acme",
     executable: "acme-agent",
-    bin_variable: "LLMB_ACME_BIN",
+    bin_variable: "HBRIDGE_ACME_BIN",
     state: StateDirectory {
         variable: "ACME_HOME",
         name: ".acme",

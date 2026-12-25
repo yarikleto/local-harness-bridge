@@ -68,7 +68,7 @@ pub(super) fn wait_for(file: &Path) {
 }
 
 fn working_directories(root: &Path) -> usize {
-    std::fs::read_dir(root.join("data/llm-bridge/commits")).map_or(0, Iterator::count)
+    std::fs::read_dir(root.join("data/hbridge/commits")).map_or(0, Iterator::count)
 }
 
 /// Every file of a directory, by relative path.
@@ -628,7 +628,7 @@ fn commits_can_be_imported_after_hbridge_was_killed() {
         .spawn()
         .unwrap();
     wait_for(&repo.join("committed"));
-    let sessions = std::fs::read_dir(root.join("data/llm-bridge/commits")).unwrap();
+    let sessions = std::fs::read_dir(root.join("data/hbridge/commits")).unwrap();
     let kept: Vec<_> = sessions.map(|entry| entry.unwrap().path()).collect();
     let import = || hbridge(&root, &["import-commits", kept[0].to_str().unwrap()], "");
     let refused = String::from_utf8(import().stderr).unwrap();
@@ -637,7 +637,7 @@ fn commits_can_be_imported_after_hbridge_was_killed() {
     bridge.wait().unwrap();
     // As if it had been killed later, while it read the commits.
     let id = kept[0].file_name().unwrap().to_string_lossy();
-    let stale = Neighbor(format!("llmb-commits-{id}-{}", bridge.id()));
+    let stale = Neighbor(format!("hbridge-commits-{id}-{}", bridge.id()));
     host(
         &root,
         &format!("docker create --name {} {}", stale.0, image()),

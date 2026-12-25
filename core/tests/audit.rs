@@ -1,7 +1,7 @@
 //! The operator's audit log, exercised through the native binary because the log belongs to a whole process.
 mod protocol_schema;
 
-use harness_bridge_core::homes;
+use local_harness_bridge_core::homes;
 use protocol_schema::assert_described;
 use serde_json::{Value, json};
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -37,7 +37,7 @@ impl Fixture {
         command
             .env("HBRIDGE_AUDIT_LOG", &self.log)
             .env("XDG_CONFIG_HOME", self.path("config"))
-            .env_remove("LLMB_CONFIG")
+            .env_remove("HBRIDGE_CONFIG")
             .env("PATH", "/usr/bin:/bin")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -1,6 +1,6 @@
-# Harness Bridge reference
+# Local Harness Bridge reference
 
-[Back to README](../README.md) · [Process protocol](PROTOCOL.md) · [Node.js SDK](../packages/node/README.md)
+[Back to README](../README.md) · [Connect a local application](LOCAL_APPS.md) · [Process protocol](PROTOCOL.md) · [Node.js SDK](../packages/node/README.md)
 
 ## Requirements
 
@@ -8,7 +8,7 @@ The native `hbridge` core supports macOS and Linux and does not require Node.js 
 Building it requires Rust/Cargo. The Node.js SDK requires Node 22.18+; Yarn manages the JavaScript workspaces.
 Docker runs require a running Docker daemon and an agent image built with `hbridge docker build`.
 Explicit host runs require installed, authenticated Claude Code or Codex CLIs, which hbridge finds in `PATH` or through
-[`LLMB_CLAUDE_BIN` and `LLMB_CODEX_BIN`](#environment-variables).
+[`HBRIDGE_CLAUDE_BIN` and `HBRIDGE_CODEX_BIN`](#environment-variables).
 
 ```bash
 cargo install --path core --locked
@@ -38,7 +38,7 @@ Provider versions in [the embedded Dockerfile](../core/docker/Dockerfile) match 
 | `-t, --timeout` | `90s`, `10m`, `1h`, or milliseconds with `ms`; bare numbers mean seconds. Defaults to 60 minutes; `0` removes the [deadline](#time-memory-and-cpu) |
 | `--attach` | Image to attach (repeatable); sets `images` |
 | `--env KEY=VALUE` | Extra provider environment variable (repeatable). `--env KEY` copies it from the calling shell |
-| `--label` | Client or tenant name for the [audit log](#audit-log); the provider never receives it |
+| `--label` | Name of the application or task for the [audit log](#audit-log); the provider never receives it |
 | `--allow-commits` | Docker only: let the agent commit, and import the commits after the run; see [Commits](#commits). Has no effect with `read-only`, which the CLI notes on stderr |
 | `--block-network ADDRESS` | Docker only: another address or CIDR range to block (repeatable); adds to the profile's; see [Network](#network) |
 | `--allow-api-keys` | Enable API credentials and disable default subscription requirement. A profile's `requireSubscription: true` still applies |
@@ -111,6 +111,30 @@ separately from failed help probes. An API login may be logged in while being in
 It judges the login under the rules for runs, in the environment of a run without `env`. A setup token is therefore
 accepted if hbridge's own environment has it in `CLAUDE_CODE_OAUTH_TOKEN`.
 
+### Acceptable use
+
+Local Harness Bridge is made for one person who runs agents on their own machine with their own subscription. It starts the
+providers' official CLIs, and you sign in through their own login. It does not make other uses acceptable. As of
+December 2026, the providers say:
+
+- **Anthropic** designs subscription login for ordinary use of Claude Code, and assumes individual usage in its plan
+  limits. Developers must not route requests through plan credentials on behalf of their users, and should use API keys
+  for products and services. Anthropic may enforce this without notice. See
+  [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance).
+- **OpenAI** recommends API keys for automation. It describes ChatGPT login for trusted private machines only, and warns
+  against exposing Codex in public or untrusted environments. See
+  [authentication](https://learn.chatgpt.com/docs/auth.md) and
+  [automation](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md).
+
+In practice:
+
+- Do not answer other people's requests with your subscription, whether from a server or from your own machine.
+- Do not share a login, a home, or a setup token with other people. If you give your app to someone, they need their own
+  subscription, login, and hbridge. Check the providers' terms before you distribute such an app.
+- Use `allowApiKeys` with your own API key for anything that is not personal use.
+
+These rules are summarized here for convenience and can change. The providers' terms decide.
+
 ## Permission levels
 
 | Level | Claude on host | Codex on host | Docker |
@@ -143,11 +167,11 @@ and `allowCommits`. Set the others in a [configuration profile](#configuration) 
 
 The Docker recipe is embedded in the binary, so `hbridge docker build` works outside the repository. hbridge never pulls
 images: a run, `doctor`, or `docker login` that reports `No such image` also says what to do. To add tools for your
-projects, build an image `FROM llmb-agent` and select it with `image`. Rebuild both after an update of hbridge.
+projects, build an image `FROM hbridge-agent` and select it with `image`. Rebuild both after an update of hbridge.
 
 ### Homes
 
-A home is a Docker volume, `llmb-home-<name>`, mounted at `/home/node`. It keeps provider logins, sessions, and Codex's
+A home is a Docker volume, `hbridge-home-<name>`, mounted at `/home/node`. It keeps provider logins, sessions, and Codex's
 `AGENTS.md` and skills between runs. Provider settings in it are not loaded, so one run cannot plant hooks or MCP
 servers for the next. To use MCP servers in Docker, pass them through trusted `extraArgs`.
 
@@ -175,8 +199,7 @@ hbridge docker login codex
 hbridge run -a codex -p edit -C "$PWD" "Make the tests pass"
 ```
 
-To share a login, give the same name everywhere. Earlier versions kept every project in `default`, and that home is
-unchanged, so `--home default` reuses its logins and sessions:
+To share a login, give the same name everywhere, such as `default`:
 
 ```bash
 hbridge run --home default -a codex -C "$PWD" --resume "$SESSION_ID" "Continue"
@@ -185,7 +208,7 @@ hbridge run --home default -a codex -C "$PWD" --resume "$SESSION_ID" "Continue"
 A session can be resumed only in the home that created it. To keep a login for one project across a move, or for
 workspaces that are created for a single run, set `home` in a [configuration profile](#configuration) or in the RunSpec.
 
-hbridge never copies or deletes homes. List them with `docker volume ls --filter name=llmb-home-`, and remove one,
+hbridge never copies or deletes homes. List them with `docker volume ls --filter name=hbridge-home-`, and remove one,
 including its logins and sessions, with `docker volume rm`.
 
 ### Git protection
@@ -328,11 +351,11 @@ message.
 Commits made before a timeout, cancellation, or provider error are imported too, like edits, which also remain. The
 transfer may take 60 seconds per run, and move 1 GiB of new objects and 1000 changed refs per checkout. If it fails or
 reaches a limit, the result has `ok: false` and a `cleanupIssues` entry with `resource: "commits"` that names the
-directory with the agent's work, below `$XDG_DATA_HOME/llm-bridge/commits` (default `~/.local/share/...`). hbridge does
+directory with the agent's work, below `$XDG_DATA_HOME/hbridge/commits` (default `~/.local/share/...`). hbridge does
 not delete it. Try again, with limits of one hour and 64 GiB, or delete the directory to discard the work:
 
 ```bash
-hbridge import-commits ~/.local/share/llm-bridge/commits/1a2b3c4d
+hbridge import-commits ~/.local/share/hbridge/commits/1a2b3c4d
 ```
 
 It prints `ok`, `commits`, and `cleanupIssues` as in a result, and exits with 1 if the import is still incomplete.
@@ -388,9 +411,9 @@ The rest of the public internet stays reachable, and so do the configured DNS se
 are inside a blocked range. If the rules cannot be prepared or applied, the run fails. The image needs `nft`, which
 images built `FROM` the bundled one inherit.
 
-hbridge reads the interface addresses when a run starts. It cannot discover a public address that your provider maps to
-the server by NAT, the address of a remote Docker host, or, when hbridge itself runs in a container, the addresses of
-the machine around it. List those yourself:
+hbridge reads the interface addresses when a run starts. It cannot discover the public address of your router or another
+address that reaches your machine by NAT, the address of a remote Docker host, or, when hbridge itself runs in a
+container, the addresses of the machine around it. List those yourself:
 
 ```json
 { "defaults": { "sandbox": { "kind": "docker", "blockedNetworks": ["203.0.113.7", "2001:db8:12::/48"] } } }
@@ -428,11 +451,11 @@ Containers run without capabilities, with `no-new-privileges`, at most 4096 proc
 chance of being stopped first when the host runs out of memory. `sudo` does not work inside the container.
 
 On Linux, `hbridge docker build` gives the agent your user and group IDs so it can edit files you own. Rebuild the
-image if a different user runs hbridge. Homes keep their previous owner, which is user ID 1000 for those of earlier
-versions: use a new `home`, or give an existing one, here `default`, to your user:
+image if a different user runs hbridge. Homes keep their previous owner: use a new `home`, or give an existing one, here
+`default`, to your user:
 
 ```bash
-docker run --rm -u 0 -v llmb-home-default:/home/node llmb-agent chown -R "$(id -u):$(id -g)" /home/node
+docker run --rm -u 0 -v hbridge-home-default:/home/node hbridge-agent chown -R "$(id -u):$(id -g)" /home/node
 ```
 
 Agents never run as root. If hbridge runs as root, the agent uses UID 1000 and can edit only what that user can write.
@@ -462,7 +485,8 @@ containers left behind by other failures, such as a daemon restart.
 
 ## Audit log
 
-Start hbridge with `HBRIDGE_AUDIT_LOG` set to an absolute path to record every run in that file, whether it came from the
+The audit log shows which of your applications ran what, and how many tokens it used. Start hbridge with
+`HBRIDGE_AUDIT_LOG` set to an absolute path to record every run in that file, whether it came from the
 CLI, RPC, or an SDK. The setting belongs to whoever starts the hbridge process. There is no RunSpec field, RPC parameter,
 or configuration key for it, because callers choose those, and RPC runs do not read configuration files. An empty value
 is an error, not a way to turn the log off.
@@ -470,7 +494,7 @@ is an error, not a way to turn the log off.
 Each finished run adds one JSON line:
 
 ```json
-{"version":1,"startedAt":"2026-01-31T09:30:00.125Z","label":"client-a","harness":"codex","permission":"edit","apiBillingAllowed":false,"sandbox":{"kind":"docker","image":"llmb-agent","home":"client-a","network":{"restricted":true}},"cwd":"/srv/client-a","outcome":"ok","durationMs":48210,"exitCode":0,"sessionId":"0f8fad5b-d9cb-469f-a165-70867728950e","usage":{"inputTokens":5120,"outputTokens":830},"cleanupIssues":0}
+{"version":1,"startedAt":"2026-01-31T09:30:00.125Z","label":"notes-app","harness":"codex","permission":"edit","apiBillingAllowed":false,"sandbox":{"kind":"docker","image":"hbridge-agent","home":"notes-app","network":{"restricted":true}},"cwd":"/home/me/notes","outcome":"ok","durationMs":48210,"exitCode":0,"sessionId":"0f8fad5b-d9cb-469f-a165-70867728950e","usage":{"inputTokens":5120,"outputTokens":830},"cleanupIssues":0}
 ```
 
 | Field | Meaning |
@@ -497,14 +521,15 @@ Each log access may take up to 5 seconds. A process that is killed with SIGKILL 
 
 hbridge creates the file with mode 0600 and refuses symbolic links and anything that is not a regular file. It opens and
 locks the file for each record and appends the line in one write, so several processes can share a log on a local
-filesystem.
-[Production services](PRODUCTION.md#audit-log-and-several-clients) covers setup and rotation.
+filesystem. hbridge does not rotate the log. You can rename the file at any time, and the next record starts a new one.
+Keep it outside every workspace and mount, so that no agent can change it.
 
 `hbridge stats` summarizes the log named by the same variable:
 
 ```bash
-HBRIDGE_AUDIT_LOG=/var/log/hbridge/audit.jsonl hbridge stats --since 24h
-HBRIDGE_AUDIT_LOG=/var/log/hbridge/audit.jsonl hbridge stats --format json
+export HBRIDGE_AUDIT_LOG="$HOME/.local/state/hbridge/audit.jsonl"   # the directory must exist
+hbridge stats --since 24h
+hbridge stats --format json
 ```
 
 It prints the number of runs, unsuccessful runs, median and 95th percentile duration, and token totals: overall, by
@@ -515,7 +540,7 @@ field, and `skipped`.
 
 ## Worktrees
 
-Managed worktrees live under `$XDG_DATA_HOME/llm-bridge/worktrees` (default `~/.local/share/...`), keyed by shared
+Managed worktrees live under `$XDG_DATA_HOME/hbridge/worktrees` (default `~/.local/share/...`), keyed by shared
 repository identity. Existing managed branches can be reused. `hbridge worktree ls` lists every checkout and marks the
 managed ones. Removal always refuses unmanaged worktrees. Without `--force`, it also refuses uncommitted changes,
 submodules, and requested deletion of unmerged branches. Pruning unlinks symlinks rather than following them and refuses
@@ -540,13 +565,32 @@ submission directory; config-file paths use that file's directory.
 
 `ClientOptions.corePool` enables reusable native workers with bounded concurrency and waiting count/bytes.
 `client.close()` cancels owned native operations and awaits process exit. `pool.runToCompletion()` schedules
-result-only execution without progress retention. See [production services](PRODUCTION.md) for ownership,
-timeouts, limits, Kubernetes shutdown, and a repeatable benchmark.
+result-only execution without progress retention.
+
+### Reusable workers
+
+By default each operation starts its own `hbridge` process. With `corePool`, workers serve one operation at a time and
+stay available for later ones from the same directory:
+
+| `corePool` option | Default | Meaning |
+| --- | --- | --- |
+| `concurrency` | Required | Most `hbridge` processes at a time, including those that are exiting |
+| `maxQueued` | 32 | Most waiting operations; `0` rejects an operation when no worker is free |
+| `maxQueuedBytes` | 8 MiB | Most UTF-8 bytes of waiting requests |
+| `idleTimeoutMs` | 30 seconds | Time until an unused worker exits |
+
+A worker also exits after 128 operations or a transport failure. An operation over a queue limit fails with an `agent`
+error that names the limit. `timeoutMs` of a run does not include waiting; use an `AbortSignal` to limit both. Failed
+operations are not retried, because repeating a run could repeat its edits. Call `client.close()` before your
+application exits.
+
+`node scripts/benchmark-core-pool.mjs isolated 500` and `pooled 500` compare the two modes, after `yarn build:release`
+and `yarn build:node`. They start no provider and use no quota.
 
 ## Configuration
 
-Profiles come from `~/.config/llm-bridge/config.json` (`$XDG_CONFIG_HOME`) and an optional explicit `--config` or
-`LLMB_CONFIG` file. Repository-local files are never loaded automatically. Explicit files must exist.
+Profiles come from `~/.config/hbridge/config.json` (`$XDG_CONFIG_HOME`) and an optional explicit `--config` or
+`HBRIDGE_CONFIG` file. Repository-local files are never loaded automatically. Explicit files must exist.
 Defaults, selected profile, and caller overrides layer in that order; `env` maps merge by key, and other values,
 including all of `sandbox`, replace earlier ones. The CLI flags for Docker options change only their own option.
 
@@ -574,11 +618,11 @@ Complete runs require a provider and nonempty prompt and reject simultaneous res
 | --- | --- |
 | `HBRIDGE_BIN` | The `hbridge` executable that the Node.js SDK starts |
 | `HBRIDGE_AUDIT_LOG` | Absolute path of the [audit log](#audit-log) |
-| `LLMB_CONFIG` | Configuration file to use when `--config` is absent |
-| `LLMB_CLAUDE_BIN`, `LLMB_CODEX_BIN` | Provider executables for host runs without `RunSpec.bin` |
+| `HBRIDGE_CONFIG` | Configuration file to use when `--config` is absent |
+| `HBRIDGE_CLAUDE_BIN`, `HBRIDGE_CODEX_BIN` | Provider executables for host runs without `RunSpec.bin` |
 | `CLAUDE_CODE_OAUTH_TOKEN` | Claude [setup token](#subscription-policy-and-api-opt-in) |
-| `XDG_CONFIG_HOME` | Directory of `llm-bridge/config.json`; defaults to `~/.config` |
-| `XDG_DATA_HOME` | Directory of managed worktrees and [kept commits](#commits), below `llm-bridge`; defaults to `~/.local/share` |
+| `XDG_CONFIG_HOME` | Directory of `hbridge/config.json`; defaults to `~/.config` |
+| `XDG_DATA_HOME` | Directory of managed worktrees and [kept commits](#commits), below `hbridge`; defaults to `~/.local/share` |
 
 hbridge calls the `docker` command with its own environment, so variables such as `DOCKER_HOST` apply.
 

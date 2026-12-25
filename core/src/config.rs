@@ -8,10 +8,10 @@ use std::{
 pub fn paths(explicit: Option<&str>) -> Vec<PathBuf> {
     let home = env::var("HOME").unwrap_or_else(|_| ".".into());
     let config_home = env::var("XDG_CONFIG_HOME").unwrap_or_else(|_| format!("{home}/.config"));
-    let mut paths = vec![PathBuf::from(config_home).join("llm-bridge/config.json")];
+    let mut paths = vec![PathBuf::from(config_home).join("hbridge/config.json")];
     if let Some(path) = explicit
         .map(str::to_owned)
-        .or_else(|| env::var("LLMB_CONFIG").ok())
+        .or_else(|| env::var("HBRIDGE_CONFIG").ok())
     {
         paths.push(absolute(Path::new("."), &path));
     }

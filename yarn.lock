@@ -116,12 +116,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@harness-bridge/node-examples@workspace:examples/node":
+"@local-harness-bridge/node-examples@workspace:examples/node":
   version: 0.0.0-use.local
-  resolution: "@harness-bridge/node-examples@workspace:examples/node"
+  resolution: "@local-harness-bridge/node-examples@workspace:examples/node"
   dependencies:
     express: "npm:^5.1.0"
-    harness-bridge: "workspace:*"
+    local-harness-bridge: "workspace:*"
   languageName: unknown
   linkType: soft
 
@@ -574,25 +574,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"harness-bridge-monorepo@workspace:.":
-  version: 0.0.0-use.local
-  resolution: "harness-bridge-monorepo@workspace:."
-  dependencies:
-    "@biomejs/biome": "npm:^2.6.11"
-    "@types/node": "npm:^26.6.12"
-    typescript: "npm:^7.1.2"
-  languageName: unknown
-  linkType: soft
-
-"harness-bridge@workspace:*, harness-bridge@workspace:packages/node":
-  version: 0.0.0-use.local
-  resolution: "harness-bridge@workspace:packages/node"
-  dependencies:
-    "@types/node": "npm:^26.6.12"
-    typescript: "npm:^7.1.2"
-  languageName: unknown
-  linkType: soft
-
 "has-symbols@npm:^1.1.0":
   version: 1.1.0
   resolution: "has-symbols@npm:1.1.0"
@@ -651,6 +632,25 @@ __metadata:
   checksum: 10c0/ebd5c672d73db781ab33ccb155fb9969d6028e37414d609b115cc534654c91ccd061821d5b987eefaa97cf4c62f0b909bb2f04db88306de26e91bfe8ddc01503
   languageName: node
   linkType: hard
+
+"local-harness-bridge-monorepo@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "local-harness-bridge-monorepo@workspace:."
+  dependencies:
+    "@biomejs/biome": "npm:^2.6.11"
+    "@types/node": "npm:^26.6.12"
+    typescript: "npm:^7.1.2"
+  languageName: unknown
+  linkType: soft
+
+"local-harness-bridge@workspace:*, local-harness-bridge@workspace:packages/node":
+  version: 0.0.0-use.local
+  resolution: "local-harness-bridge@workspace:packages/node"
+  dependencies:
+    "@types/node": "npm:^26.6.12"
+    typescript: "npm:^7.1.2"
+  languageName: unknown
+  linkType: soft
 
 "math-intrinsics@npm:^1.1.0":
   version: 1.1.0

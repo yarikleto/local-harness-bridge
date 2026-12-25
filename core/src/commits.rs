@@ -304,7 +304,7 @@ impl CommitSession {
 
     /// The process id is part of the name because a killed hbridge leaves its container behind.
     fn container(&self, purpose: &str) -> String {
-        format!("llmb-{purpose}-{}-{}", self.id, std::process::id())
+        format!("hbridge-{purpose}-{}-{}", self.id, std::process::id())
     }
 
     async fn transfer(

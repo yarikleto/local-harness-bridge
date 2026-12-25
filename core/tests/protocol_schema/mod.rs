@@ -1,6 +1,6 @@
 //! The published schema of the protocol, for tests that compare the core with it.
-use harness_bridge_core::rpc;
 use jsonschema::Validator;
+use local_harness_bridge_core::rpc;
 use serde_json::{Value, json};
 
 /// Fails unless `$defs/{definition}` describes every member of these messages. Receivers ignore members that they do

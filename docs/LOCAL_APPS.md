@@ -1,16 +1,17 @@
-# Use Harness Bridge in your Node.js server
+# Connect a local application
 
-[Back to README](../README.md) · [Production services](PRODUCTION.md) · [Reference](REFERENCE.md)
+[Back to README](../README.md) · [Reference](REFERENCE.md) · [Node.js SDK](../packages/node/README.md)
 
-This guide adds an endpoint to your own server that sends a prompt to Claude Code or Codex and returns the answer.
+This guide lets a Node.js application on your own machine send prompts to Claude Code or Codex. The example is a small
+local web app, but the same calls work in a script or a desktop app. For another language, use the
+[protocol](PROTOCOL.md).
 
 There are two parts, and you need both:
 
-- **`hbridge`**, a native program. It starts the agents in Docker, so it must be installed on every machine that runs
-  your server.
-- **`harness-bridge`**, an npm package. Your code imports it, and it starts `hbridge` for you.
+- **`hbridge`**, a native program. It starts the agents in Docker on your machine.
+- **`local-harness-bridge`**, an npm package. Your code imports it, and it starts `hbridge` for you.
 
-Neither is published yet: `npm install harness-bridge` fails, and there are no binaries to download. You build both from
+Neither is published yet: `npm install local-harness-bridge` fails, and there are no binaries to download. You build both from
 a checkout, for which you need access to the repository.
 
 ## Before you start
@@ -18,18 +19,18 @@ a checkout, for which you need access to the repository.
 - macOS or Linux, with Docker running. `docker info` must work without `sudo`.
 - Node.js 22.18 or newer.
 - [Rust](https://rustup.rs) 1.85 or newer, only to build `hbridge`. On Debian or Ubuntu, also install `build-essential`.
-- A Claude or ChatGPT subscription.
+- Your own Claude or ChatGPT subscription. Read [what it may be used for](REFERENCE.md#acceptable-use) first.
 
 ## 1. Build both parts
 
 ```bash
-git clone https://github.com/yarikleto/harness-bridge
-cd harness-bridge
+git clone https://github.com/yarikleto/local-harness-bridge
+cd local-harness-bridge
 
 # The hbridge program, installed into ~/.cargo/bin
 cargo install --path core --locked
 
-# The npm package, as the file harness-bridge-0.3.0.tgz
+# The npm package, as the file local-harness-bridge-0.3.0.tgz
 npx --yes corepack yarn install --immutable
 (cd packages/node && npm pack --pack-destination ../..)
 ```
@@ -42,33 +43,32 @@ Build the Docker image that contains Claude Code and Codex, then sign in:
 
 ```bash
 hbridge docker build
-hbridge docker login claude --home my-server   # or: codex
-hbridge doctor --home my-server
+hbridge docker login claude --home my-app   # or: codex
+hbridge doctor --home my-app
 ```
 
-`my-server` is a name you choose for the place that keeps this login. Your code uses the same name in the next step.
-`doctor` checks both providers, so ignore the problem it reports for one that you do not use.
+`my-app` is a name you choose for the place that keeps this login. Your code uses the same name in the next step, so
+the app needs one login, whichever directory its agents work in. `doctor` checks both providers, so ignore the problem
+it reports for one that you do not use.
 
 ## 3. Install the package in your project
 
 Copy the package file into your project and install it from there:
 
 ```bash
-cd /path/to/your-server
+cd /path/to/your-app
 mkdir -p vendor
-cp /path/to/harness-bridge/harness-bridge-0.3.0.tgz vendor/
-npm install ./vendor/harness-bridge-0.3.0.tgz express
+cp /path/to/local-harness-bridge/local-harness-bridge-0.3.0.tgz vendor/
+npm install ./vendor/local-harness-bridge-0.3.0.tgz express
 ```
 
-Commit `vendor/` with your code. `npm ci` then works on other machines without the checkout.
-
-## 4. Add the endpoint
+## 4. Call the agent
 
 Save this as `server.mjs`:
 
 ```js
 import express from 'express';
-import { createClient, isSuccessfulResult } from 'harness-bridge';
+import { createClient, isSuccessfulResult } from 'local-harness-bridge';
 
 const MAX_WAITING_RUNS = 8;
 
@@ -92,7 +92,7 @@ app.post('/ask', async (req, res) => {
     return res.status(429).json({ error: 'Too many requests are waiting. Try again later.' });
   }
 
-  // Stop the agent if the client disconnects.
+  // Stop the agent if the page is closed.
   const disconnected = new AbortController();
   res.once('close', () => disconnected.abort());
 
@@ -101,7 +101,7 @@ app.post('/ask', async (req, res) => {
     prompt,
     cwd: workspace,
     permission: 'read-only',
-    sandbox: { kind: 'docker', home: 'my-server' },
+    sandbox: { kind: 'docker', home: 'my-app' },
     timeoutMs: 5 * 60_000,
     signal: disconnected.signal,
   });
@@ -115,6 +115,7 @@ app.post('/ask', async (req, res) => {
   }
 });
 
+// Only programs on this machine can connect to 127.0.0.1.
 const server = app.listen(3000, '127.0.0.1', () => console.log('Listening on http://127.0.0.1:3000'));
 
 // Stop running agents and remove their containers before exiting.
@@ -143,9 +144,9 @@ curl http://127.0.0.1:3000/ask \
 The response is `{"answer":"..."}`.
 
 > [!IMPORTANT]
-> Every request uses your subscription, and the agent can read everything in the workspace. Put your own authentication
-> in front of this endpoint, and take only the prompt from the request. The workspace, permission, and home must come
-> from your code.
+> Every request uses your subscription, and the agent can read everything in the workspace. Keep the address
+> `127.0.0.1`, do not publish the port through a tunnel or proxy, and do not enable CORS for other sites. Take only the
+> prompt from the request: the workspace, permission, and home must come from your code.
 
 ## Common changes
 
@@ -158,7 +159,7 @@ app.post('/ask/stream', async (req, res) => {
     harness: 'claude',
     prompt: req.body.prompt,
     cwd: workspace,
-    sandbox: { kind: 'docker', home: 'my-server' },
+    sandbox: { kind: 'docker', home: 'my-app' },
     timeoutMs: 5 * 60_000,
   });
   res.once('close', () => job.abort());
@@ -174,44 +175,33 @@ app.post('/ask/stream', async (req, res) => {
 
 **Get JSON instead of text.** Pass a JSON Schema as `schema`, and read `result.structured`.
 
-**Continue a conversation.** Save `result.sessionId`, and pass it as `resume` with the next prompt. Before resuming,
-check that the session belongs to the user who asks.
+**Continue a conversation.** Save `result.sessionId`, and pass it as `resume` with the next prompt.
 
 **Let the agent change files.** Set `permission: 'edit'`. Give concurrent runs
 [separate worktrees](REFERENCE.md#worktrees), so that they do not edit the same files.
 
-**Use Codex.** Set `harness: 'codex'`, and sign in with `hbridge docker login codex --home my-server`.
+**Use Codex.** Set `harness: 'codex'`, and sign in with `hbridge docker login codex --home my-app`.
 
-**Serve several clients.** Give each one its own `home`; see
-[logins and Docker homes](PRODUCTION.md#logins-and-docker-homes).
+**Use less memory.** Each running agent may use up to 4 GB and 2 CPUs. Lower `concurrency`, or set `memory` and `cpus` in
+`sandbox`.
 
-## Run it on a server
+**See which app uses your subscription.** Set a `label` for each app, turn on the
+[audit log](REFERENCE.md#audit-log), and run `hbridge stats`.
 
-Repeat steps 1 and 2 on the server, **as the user that runs your application**. That user needs access to Docker, which
-is equivalent to root on that machine, so use a dedicated user.
+**Let the agent call your app.** By default an agent cannot reach anything on your machine, including your app. The only
+way for now is an explicit `sandbox.network`, which removes [all network restrictions](REFERENCE.md#network).
 
-- **Path to `hbridge`.** Services usually do not have `~/.cargo/bin` in their `PATH`. Set
-  `HBRIDGE_BIN=/home/YOUR_USER/.cargo/bin/hbridge` in the service's environment.
-- **No way to sign in on the server.** For Claude, run `claude setup-token` on your own computer and set the token as
-  `CLAUDE_CODE_OAUTH_TOKEN` in the service's environment. Keep it secret, like a password.
-- **Reverse proxy.** Runs can take minutes. Raise the proxy's response timeout above `timeoutMs`; for example, nginx
-  stops waiting after 60 seconds unless you change `proxy_read_timeout`.
-- **Memory.** Each running agent may use up to 4 GB and 2 CPUs, so `concurrency: 2` may need 8 GB. Lower `concurrency`,
-  or set `memory` and `cpus` in `sandbox`.
-- **Shutdown.** Give the process up to 150 seconds to stop, so that it can remove its containers.
-
-[Production services](PRODUCTION.md) covers worker reuse, the audit log, and Kubernetes. The
-[complete Express example](../examples/node/src/express.mjs) adds limits and error handling to the server above.
+The [complete Express example](../examples/node/src/express.mjs) adds limits and error handling to the app above.
 
 ## If something fails
 
-The failed result's `error.kind` and `error.message` say what went wrong. `hbridge doctor --home my-server` checks the
+The failed result's `error.kind` and `error.message` say what went wrong. `hbridge doctor --home my-app` checks the
 image and the login.
 
 | Problem | What to do |
 | --- | --- |
-| `npm install harness-bridge` returns 404 | The package is not on npm. Install the file from [step 3](#3-install-the-package-in-your-project) |
-| `could not start native core` | Set `HBRIDGE_BIN` to the absolute path that `which hbridge` prints |
+| `npm install local-harness-bridge` returns 404 | The package is not on npm. Install the file from [step 3](#3-install-the-package-in-your-project) |
+| `could not start native core` | The app does not have `~/.cargo/bin` in its `PATH`, which is common for desktop apps. Set `HBRIDGE_BIN` to the absolute path that `which hbridge` prints |
 | `No such image` | Run `hbridge docker build` |
 | `error.kind` is `auth` | Run `hbridge docker login` with the same `--home` as in your code |
 | `error.kind` is `timeout` | Raise `timeoutMs` |

@@ -341,7 +341,7 @@ mod tests {
             json!({
                 "version":1, "startedAt":"1970-01-01T00:00:00.000Z", "label":"a", "harness":"claude",
                 "permission":"read-only", "apiBillingAllowed":false, "cwd":"/repo",
-                "sandbox":{"kind":"docker","image":"llmb-agent","network":{"restricted":true}}
+                "sandbox":{"kind":"docker","image":"hbridge-agent","network":{"restricted":true}}
             })
         );
         let billing = |spec: Value| record(spec)["apiBillingAllowed"].clone();

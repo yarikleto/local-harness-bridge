@@ -4,15 +4,15 @@
 #![cfg(unix)]
 mod protocol_schema;
 
-use harness_bridge_core::execution::RECORD_LIMIT;
-use harness_bridge_core::limits::DEFAULT_RUN_TIME;
-use harness_bridge_core::management;
-use harness_bridge_core::problem::ErrorKind;
-use harness_bridge_core::run_spec::{
+use jsonschema::Validator;
+use local_harness_bridge_core::execution::RECORD_LIMIT;
+use local_harness_bridge_core::limits::DEFAULT_RUN_TIME;
+use local_harness_bridge_core::management;
+use local_harness_bridge_core::problem::ErrorKind;
+use local_harness_bridge_core::run_spec::{
     DockerOptions, Effort, Field, Harness, Permission, RunSpec, Sandbox, SandboxField,
     event_buffer_bytes,
 };
-use jsonschema::Validator;
 use protocol_schema::{assert_described, document, validator};
 use regex::Regex;
 use serde_json::{Value, json};

@@ -1,7 +1,7 @@
 /** Cancel active requests and stop accepting connections on process shutdown. */
 export function serveUntilShutdown(app, { shutdown, close }) {
   const server = app.listen(3000, '127.0.0.1', () => {
-    console.log('harness-bridge example: http://127.0.0.1:3000');
+    console.log('local-harness-bridge example: http://127.0.0.1:3000');
   });
   const stop = () => {
     if (shutdown.signal.aborted) return;

@@ -79,8 +79,8 @@ export class DockerCleanupError extends Error {
 
 /** Synchronous path selection only; reading and validating configuration belongs to the native core. */
 export function configPaths(cwd: string, env: NodeJS.ProcessEnv, explicit?: string): string[] {
-  const paths = [join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'llm-bridge', 'config.json')];
-  const chosen = explicit ?? env.LLMB_CONFIG;
+  const paths = [join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'hbridge', 'config.json')];
+  const chosen = explicit ?? env.HBRIDGE_CONFIG;
   if (chosen) paths.push(resolve(cwd, chosen));
   return paths;
 }
