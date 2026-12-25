@@ -18,7 +18,26 @@ and return the same events and result.
 
 It is a single native executable, `hbridge`, with a typed Node.js SDK and a JSONL protocol for every other language.
 
-## Why use it
+## Why it exists
+
+You are building something for yourself: a notes app that summarizes your day, a script that reviews your changes, a
+small dashboard that sorts your issues. It needs an LLM, and you already pay for Claude or ChatGPT. But your app cannot
+simply use that subscription:
+
+- **The API is billed separately.** A subscription works through Claude Code and Codex, which are command-line agents, not
+  an API that your code can call.
+- **Starting them yourself is more work than it looks.** Each has its own options, output format, and errors, and they
+  change between versions. Your app also has to handle timeouts, cancellation, and processes that keep running.
+- **An agent on your machine runs as you.** A wrong command or a malicious instruction in a file can reach your other
+  projects, SSH keys, and local services.
+- **A forgotten API key can cost money.** If one is set in your environment, an agent may bill it instead of your
+  subscription.
+
+Local Harness Bridge solves this once for all your apps. Your app sends a prompt and gets an answer. The bridge starts the
+agent in a container that sees only the directories you choose, checks that your subscription pays, and cleans up
+afterwards.
+
+## What you get
 
 - **Made for local apps.** Call an agent from a script, a local web app, or a desktop app, in any language.
 - **One interface.** The same options, events, and result shape for both providers.
@@ -32,6 +51,8 @@ It is a single native executable, `hbridge`, with a typed Node.js SDK and a JSON
 - **More than a prompt.** Structured output, session resume, parallel runs, and Git worktrees.
 
 ## What it is not for
+
+If you only want to talk to an agent in the terminal, use Claude Code or Codex directly.
 
 Local Harness Bridge is for one person who uses their own subscription on their own machine. Do not use a subscription to
 serve other people, for example from a public server or a VPS. Anthropic does not permit it and may enforce that without
