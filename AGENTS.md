@@ -8,9 +8,12 @@ to repeat an awkward design.
 
 Local Harness Bridge gives applications on one person's machine access to coding agents through that person's own
 subscription. It is not a server product: do not add features or documentation for serving several users.
-Do not add rotation between subscriptions either. Both can cost users their accounts; see "Acceptable use" in
-`docs/REFERENCE.md`.
-It is a native core with separate language integrations. Preserve these boundaries:
+
+Above all, no feature, example, or idea may break the policies of the LLM providers, because users could lose their
+accounts. Check the providers' current rules before proposing or building anything that touches subscriptions, logins, or
+limits; "Acceptable use" in `docs/REFERENCE.md` links to them.
+
+The project is a native core with separate language integrations. Preserve these boundaries:
 
 | Location | Owns |
 | --- | --- |
