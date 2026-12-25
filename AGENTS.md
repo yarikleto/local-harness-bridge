@@ -30,6 +30,25 @@ It is a native core with separate language integrations. Preserve these boundari
   documentation and affected SDK contracts together. Preserve protocol version 1 and public API compatibility
   unless the requested work explicitly includes a breaking change.
 
+## Working method
+
+- Write everything in the repository in English: code, comments, documentation, test names, log and error messages,
+  commits, and pull requests, whatever language the conversation uses. Non-English text belongs only in test data that
+  exercises Unicode.
+- Before editing, resolve ambiguity from the code and documentation. If the remaining readings would produce different
+  public behavior (protocol, RunSpec, SDK types, CLI, defaults), ask. Otherwise state the assumption and continue.
+- Agree on a short specification before implementing a change to the protocol, public API, permissions, billing, or run
+  lifecycle, or a feature that spans the core and an SDK. Use the outline in "Specifying a large change" in
+  `CONTRIBUTING.md`. Bug fixes and local changes do not need one.
+- Every changed line must serve the request. Remove what your change made unused; report unrelated defects and dead
+  code instead of fixing them in the same change.
+- Build only what was requested: no speculative options, configuration, or extension points. If a simpler approach
+  meets the goal, say so before implementing the larger one.
+- For a defect, reproduce it and find the cause before changing code. The regression test must fail without the fix.
+  Do not hide a race with a sleep, a retry, or a longer timeout. After three failed fixes, stop and question the design.
+- Before changing the protocol, adding a provider, or updating a provider CLI version, follow the matching section of
+  `CONTRIBUTING.md`.
+
 ## Clean code
 
 - Write declarative code at application and orchestration boundaries. Entry points, routes, and public

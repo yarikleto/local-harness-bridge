@@ -38,6 +38,22 @@ HBRIDGE_TEST_DOCKER_IMAGE=hbridge-test-provider yarn test:docker
 Tests use recorded provider output. They need no credentials and consume no subscription quota.
 Update the docs and [CHANGELOG.md](CHANGELOG.md) when behavior changes.
 
+## Specifying a large change
+
+For a change to the protocol, public API, permissions, billing, or run lifecycle, or a feature that spans the core and an
+SDK, agree on one page in the issue or pull request before writing code:
+
+- **Problem:** who needs this and what they cannot do today. Split a change that solves several problems.
+- **Contract changes:** what is added, modified, and removed in `docs/PROTOCOL.md` and `docs/REFERENCE.md`, for every
+  provider. Mark breaking changes and describe the migration. State behavior that a user can observe.
+- **Scenarios:** "when … then …" cases, including invalid input, cancellation, timeout, and Docker failure.
+- **Compatibility:** what an older SDK or core does when it meets the new behavior.
+- **Decisions:** the alternatives, why they lost, and known risks.
+- **Out of scope:** what the change deliberately leaves out.
+
+If the implementation proves the page wrong, update it and agree again. At the end, match every scenario to a test and
+every contract change to its documentation. After merging, only the documentation and the tests remain authoritative.
+
 ## Changing the protocol
 
 [`docs/protocol/v1.schema.json`](docs/protocol/v1.schema.json) is the contract between the core and every client. The
@@ -95,6 +111,14 @@ example, which tests run although no request can name it.
    `CHANGELOG.md`.
 
 Then run all checks above, including those for Docker, and try `hbridge doctor` with the real CLI.
+
+## Updating a provider CLI
+
+1. Change the version in `core/docker/Dockerfile`, and rebuild the image with `hbridge docker build`.
+2. Record the new CLI and sanitize the output as [the fixture notes](core/tests/fixtures/providers/README.md) explain.
+   Recording uses subscription quota.
+3. Run the parser tests with the old and the new recordings. Keep an old recording if its records may still occur.
+4. Update the versions in `README.md` and `docs/REFERENCE.md`, and run `hbridge doctor` with the real CLI.
 
 ## Releasing
 

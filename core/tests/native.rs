@@ -646,3 +646,56 @@ async fn cli_timeout_replaces_the_configured_one_and_zero_removes_it() {
     let unlimited = run(&["--timeout", "0"]).await;
     assert_eq!(unlimited["ok"], true, "{unlimited}");
 }
+
+#[tokio::test]
+async fn cli_attaches_images_relative_to_its_working_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    // The CLI reports resolved paths, and macOS temporary directories are behind a symlink.
+    let dir = tmp.path().canonicalize().unwrap();
+    let dump = dir.join("dump.json");
+    let mut defaults = spec("codex", "ok");
+    defaults.as_object_mut().unwrap().remove("prompt");
+    defaults["env"]["FAKE_DUMP"] = json!(dump);
+    let config = json!({"defaults":defaults}).to_string();
+    std::fs::write(dir.join("config.json"), config).unwrap();
+    for name in ["a.png", "b.jpg"] {
+        std::fs::write(dir.join(name), b"image").unwrap();
+    }
+    let run = async |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_hbridge"));
+        command
+            .args(["run", "--format", "json"])
+            .args(args)
+            .current_dir(&dir)
+            .env("HBRIDGE_CONFIG", dir.join("config.json"))
+            .env("XDG_CONFIG_HOME", &dir)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        timeout(Duration::from_secs(12), command.output())
+            .await
+            .expect("the CLI did not finish")
+            .unwrap()
+    };
+
+    let output = run(&["--attach", "a.png", "--attach", "b.jpg", "describe"]).await;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let launched = read_json(&dump);
+    let attached: Vec<&str> = launched["argv"]
+        .as_array()
+        .unwrap()
+        .windows(2)
+        .filter(|pair| pair[0] == "-i")
+        .map(|pair| pair[1].as_str().unwrap())
+        .collect();
+    let expected = ["a.png", "b.jpg"].map(|name| dir.join(name));
+    assert_eq!(
+        attached,
+        expected.each_ref().map(|path| path.to_str().unwrap())
+    );
+
+    let conflict = run(&["--spec", "run.json", "--attach", "a.png"]).await;
+    assert_eq!(conflict.status.code(), Some(2));
+    let message = String::from_utf8_lossy(&conflict.stderr);
+    assert!(message.contains("--spec cannot be combined"), "{message}");
+}
