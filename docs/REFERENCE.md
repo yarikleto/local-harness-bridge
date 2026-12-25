@@ -122,15 +122,19 @@ December 2026, the providers say:
   for products and services. Anthropic may enforce this without notice. See
   [legal and compliance](https://code.claude.com/docs/en/legal-and-compliance).
 - **OpenAI** recommends API keys for automation. It describes ChatGPT login for trusted private machines only, and warns
-  against exposing Codex in public or untrusted environments. See
-  [authentication](https://learn.chatgpt.com/docs/auth.md) and
-  [automation](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md).
+  against exposing Codex in public or untrusted environments. Its terms forbid sharing an account and circumventing
+  rate limits, and allow it to suspend accounts that break them. See
+  [authentication](https://learn.chatgpt.com/docs/auth.md),
+  [automation](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md), and the
+  [terms of use](https://openai.com/policies/row-terms-of-use/).
 
 In practice:
 
 - Do not answer other people's requests with your subscription, whether from a server or from your own machine.
 - Do not share a login, a home, or a setup token with other people. If you give your app to someone, they need their own
   subscription, login, and hbridge. Check the providers' terms before you distribute such an app.
+- Do not rotate between subscriptions to get around their limits. hbridge has no such feature on purpose. Separate
+  [homes](#homes) are for accounts with different purposes, such as a personal one and one for work.
 - Use `allowApiKeys` with your own API key for anything that is not personal use.
 
 These rules are summarized here for convenience and can change. The providers' terms decide.

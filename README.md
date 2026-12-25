@@ -50,14 +50,21 @@ afterwards.
 - **Cleans up after itself.** Cancellation and timeouts stop the agent and remove its container before the result arrives.
 - **More than a prompt.** Structured output, session resume, parallel runs, and Git worktrees.
 
-## What it is not for
+## What it does not do, and why
 
-If you only want to talk to an agent in the terminal, use Claude Code or Codex directly.
+Local Harness Bridge is for one person who uses their own subscription on their own machine. Some features are missing on
+purpose, because they lead to breaking the providers' rules, and **we do not want you to lose your account**:
 
-Local Harness Bridge is for one person who uses their own subscription on their own machine. Do not use a subscription to
-serve other people, for example from a public server or a VPS. Anthropic does not permit it and may enforce that without
-notice, and OpenAI warns against exposing Codex publicly. Such services need API keys. See
-[acceptable use](docs/REFERENCE.md#acceptable-use) for the details and the providers' own rules.
+- **No server or VPS mode.** A subscription is for your own use. Anthropic does not permit sending other people's requests
+  through it and may enforce that without notice. OpenAI warns against running Codex in public environments and
+  recommends API keys for automation. If your app serves other people, use the providers' APIs.
+- **No rotation between subscriptions.** Switching to another account when one reaches its limit is a way around the
+  limit. OpenAI's terms forbid circumventing rate limits, and it can suspend accounts for that. When you reach a limit,
+  wait for the reset, buy credits or a larger plan, or allow an API key with `--allow-api-keys`.
+
+See [acceptable use](docs/REFERENCE.md#acceptable-use) for links to the rules.
+
+If you only want to talk to an agent in the terminal, you do not need this project: use Claude Code or Codex directly.
 
 ## Install
 
