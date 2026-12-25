@@ -2,7 +2,7 @@
 
 This package is the Node.js integration for the native Rust core. Provider invocation, permissions, configuration, Docker, worktrees, parsing, and cleanup run in `hbridge`. The package communicates with the executable over version 1 JSONL RPC and has no native Node addon or Rust source dependency.
 
-Install the native `hbridge` executable [separately](https://github.com/yarikleto/harness-bridge#install), then install this package. Requires Node.js 22.18+ on macOS or Linux. By default it uses `HBRIDGE_BIN` or `hbridge` on your `PATH`.
+The package is not on npm yet. The [Node.js server guide](https://github.com/yarikleto/harness-bridge/blob/main/docs/NODE_SERVER.md) shows how to install it and the native `hbridge` executable, which it needs, and how to add an agent to your own server. Requires Node.js 22.18+ on macOS or Linux. By default it uses `HBRIDGE_BIN` or `hbridge` on your `PATH`.
 
 ```js
 import { createClient, isSuccessfulResult } from 'harness-bridge';

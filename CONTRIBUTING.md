@@ -107,3 +107,5 @@ All packages share one version.
 4. Merge, then push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
 5. The Release workflow verifies the tag and attaches macOS and Linux binaries to a draft release. Review and publish it.
 6. To publish the SDK to npm, run `npm publish` from `packages/node`. The package is built automatically.
+7. Until the first release, `README.md`, `docs/NODE_SERVER.md`, and `packages/node/README.md` say that nothing is
+   published. Replace their build steps with the release binaries and `npm install harness-bridge`.

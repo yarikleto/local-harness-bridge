@@ -1,5 +1,7 @@
 # Production services
 
+For a first working server, start with [Use Harness Bridge in your Node.js server](NODE_SERVER.md).
+
 Create one configured client for the lifetime of an application process. For mixed short and long requests,
 enable reusable native workers and bound both waiting operation count and serialized request bytes:
 

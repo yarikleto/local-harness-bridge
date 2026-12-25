@@ -33,14 +33,19 @@ It is a single native executable, `hbridge`, with a typed Node.js SDK and a JSON
 
 You need macOS or Linux, a running Docker daemon, and a Claude or ChatGPT subscription.
 
-With a [Rust toolchain](https://rustup.rs) (1.85 or newer):
+There are no published releases yet, so build `hbridge` from a checkout. You need access to the repository and a
+[Rust toolchain](https://rustup.rs) (1.85 or newer):
 
 ```bash
-cargo install --git https://github.com/yarikleto/harness-bridge --locked harness-bridge-core
+git clone https://github.com/yarikleto/harness-bridge
+cd harness-bridge
+cargo install --path core --locked
 ```
 
-The executable needs neither Rust nor Node.js at runtime. Tagged versions also attach prebuilt binaries
-and SHA-256 checksums to the [releases page](https://github.com/yarikleto/harness-bridge/releases).
+This installs `hbridge` into `~/.cargo/bin`. It needs neither Rust nor Node.js at runtime.
+
+To call agents from a Node.js application, follow [Use Harness Bridge in your Node.js server](docs/NODE_SERVER.md)
+instead. It covers this step too.
 
 ## Quick start
 
@@ -99,18 +104,12 @@ so read [how permissions differ on the host](docs/REFERENCE.md#permission-levels
 
 ## Node.js
 
-The SDK is not on npm yet. Build it from a checkout and install the directory
-(this uses Yarn through [Corepack](https://yarnpkg.com/corepack)):
+> [!NOTE]
+> The SDK is not on npm yet, so `npm install harness-bridge` fails. The
+> [Node.js server guide](docs/NODE_SERVER.md) shows how to build and install it, with a complete server to copy.
 
-```bash
-git clone https://github.com/yarikleto/harness-bridge
-cd harness-bridge && yarn install --immutable && yarn build:node
-
-# In your project:
-npm install /absolute/path/to/harness-bridge/packages/node
-```
-
-It finds `hbridge` through `createClient({ bin })`, then `HBRIDGE_BIN`, then your `PATH`.
+The SDK starts the `hbridge` program, which must be installed on the same machine. It finds it through
+`createClient({ bin })`, then `HBRIDGE_BIN`, then your `PATH`.
 
 ```ts
 import { createClient, isSuccessfulResult } from 'harness-bridge';
@@ -167,6 +166,7 @@ All execution policy lives in the Rust core, so every integration gets the same 
 
 | Guide | What it covers |
 | --- | --- |
+| [Node.js server guide](docs/NODE_SERVER.md) | From an empty project to a working endpoint, step by step |
 | [Reference](docs/REFERENCE.md) | Every option, exit codes, events, authentication, configuration profiles |
 | [Production services](docs/PRODUCTION.md) | Worker pools, queue limits, audit log, shutdown, Kubernetes |
 | [Protocol](docs/PROTOCOL.md) | The JSONL contract for SDK authors |

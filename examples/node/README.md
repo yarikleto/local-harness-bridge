@@ -1,5 +1,7 @@
 # Node.js examples
 
+These examples run inside this repository. To use the SDK in your own project, follow the [Node.js server guide](../../docs/NODE_SERVER.md).
+
 Both examples import `harness-bridge` as an installed library. Yarn links the SDK workspace; neither example imports the Rust core or files from the SDK source directory.
 
 From the repository root, install dependencies and build the core and SDK:
