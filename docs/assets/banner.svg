@@ -1,28 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" role="img" aria-label="Local Harness Bridge: Claude Code and Codex for your local apps">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 410" role="img" aria-label="Local Harness Bridge: your local apps call hbridge, which runs Claude Code or Codex in an isolated container">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#10192b"/>
       <stop offset="1" stop-color="#0b3b45"/>
     </linearGradient>
   </defs>
-  <rect width="1200" height="340" rx="20" fill="url(#bg)"/>
+  <rect width="1200" height="410" rx="20" fill="url(#bg)"/>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-    <text x="64" y="158" font-size="54" font-weight="700" fill="#f4f8fa">Local Harness Bridge</text>
-    <text x="66" y="208" font-size="25" fill="#a9c3cb">Claude Code and Codex for your local apps.</text>
-    <text x="66" y="242" font-size="25" fill="#a9c3cb">Isolated, on your own subscription.</text>
+    <text x="64" y="100" font-size="60" font-weight="700" fill="#f4f8fa">Local Harness Bridge</text>
+    <text x="66" y="146" font-size="27" fill="#a9c3cb">Use your Claude or ChatGPT subscription in the apps you build for yourself.</text>
+    <text x="960" y="198" font-size="18" fill="#7fa3ad" text-anchor="middle">isolated Docker container</text>
+  </g>
+  <g fill="#16293a" stroke="#48717d" stroke-width="2">
+    <rect x="64" y="212" width="210" height="44" rx="10"/>
+    <rect x="64" y="268" width="210" height="44" rx="10"/>
+    <rect x="64" y="324" width="210" height="44" rx="10"/>
   </g>
   <g fill="none" stroke="#5fd3c0" stroke-width="3">
-    <path d="M850 170 C905 170 885 105 940 105"/>
-    <path d="M850 170 C905 170 885 235 940 235"/>
+    <path d="M274 234 C360 234 350 290 440 290"/>
+    <path d="M274 290 H440"/>
+    <path d="M274 346 C360 346 350 290 440 290"/>
+    <path d="M640 290 C720 290 730 254 820 254"/>
+    <path d="M640 290 C720 290 730 326 820 326"/>
   </g>
-  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="23" text-anchor="middle">
-    <rect x="670" y="136" width="180" height="68" rx="12" fill="#5fd3c0"/>
-    <text x="760" y="178" font-weight="700" fill="#0b2530">hbridge</text>
-    <g fill="#16293a" stroke="#48717d" stroke-width="2">
-      <rect x="940" y="71" width="200" height="68" rx="12"/>
-      <rect x="940" y="201" width="200" height="68" rx="12"/>
-    </g>
-    <text x="1040" y="113" fill="#f4f8fa">Claude Code</text>
-    <text x="1040" y="243" fill="#f4f8fa">Codex</text>
+  <rect x="440" y="252" width="200" height="76" rx="14" fill="#5fd3c0"/>
+  <rect x="784" y="212" width="352" height="156" rx="16" fill="none" stroke="#7fa3ad" stroke-width="2" stroke-dasharray="8 7"/>
+  <g fill="#16293a" stroke="#48717d" stroke-width="2">
+    <rect x="820" y="226" width="280" height="56" rx="10"/>
+    <rect x="820" y="298" width="280" height="56" rx="10"/>
+  </g>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="20" text-anchor="middle" fill="#f4f8fa">
+    <text x="169" y="241">notes app</text>
+    <text x="169" y="297">review script</text>
+    <text x="169" y="353">dashboard</text>
+    <text x="960" y="261">Claude Code</text>
+    <text x="960" y="333">Codex</text>
+    <text x="540" y="298" font-size="25" font-weight="700" fill="#0b2530">hbridge</text>
   </g>
 </svg>

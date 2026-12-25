@@ -11,7 +11,7 @@ starts the `hbridge` program and uses only the language's standard library.
 
 ## Run one
 
-[Install `hbridge`](../README.md#install), build the agent image, and sign in once for the examples:
+[Install `hbridge`](../README.md#quick-start), build the agent image, and sign in once for the examples:
 
 ```bash
 hbridge docker build

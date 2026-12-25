@@ -10,8 +10,8 @@ Read [what a subscription may be used for](REFERENCE.md#acceptable-use) first.
 
 ## 1. Install and sign in
 
-Follow [Requirements](../README.md#requirements) and [Install](../README.md#install) in the README. Then build the Docker
-image that contains both agents, and sign in:
+Check the [requirements](../README.md#requirements) and install `hbridge` as in the
+[quick start](../README.md#quick-start). Then build the Docker image that contains both agents, and sign in:
 
 ```bash
 hbridge docker build

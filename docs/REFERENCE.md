@@ -127,6 +127,9 @@ December 2026, the providers say:
   [automation](https://learn.chatgpt.com/docs/auth/ci-cd-auth.md), and the
   [terms of use](https://openai.com/policies/row-terms-of-use/).
 
+Neither provider says explicitly whether scripts and apps that you run only for yourself may use a subscription. If you want
+to be certain, use an API key or ask the provider.
+
 In practice:
 
 - Do not answer other people's requests with your subscription, whether from a server or from your own machine.
