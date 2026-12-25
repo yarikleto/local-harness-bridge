@@ -57,7 +57,8 @@ add `--home default` to `docker login`, `doctor`, and `run`; [the reference](doc
 
 `doctor` checks both providers, so it reports a problem for one you have not signed in to.
 
-Then run an agent in the current directory. Without `-C`, an agent in Docker gets an empty directory instead:
+Then run an agent in the current directory. Without `-C`, an agent in Docker gets an empty directory instead, and files it
+creates there are lost:
 
 ```bash
 hbridge run -a claude -C "$PWD" -f text "Summarize this repository"

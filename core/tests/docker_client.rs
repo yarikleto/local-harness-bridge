@@ -328,7 +328,7 @@ fn a_container_that_cannot_be_removed_keeps_the_exit_code_of_its_provider() {
 }
 
 #[test]
-fn the_command_line_says_when_commits_cannot_be_made() {
+fn the_command_line_says_when_work_would_be_lost() {
     let fixture = Fixture::new();
     fixture.write(
         "profile.json",
@@ -347,18 +347,19 @@ fn the_command_line_says_when_commits_cannot_be_made() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         stderr.lines().map(str::to_owned).collect::<Vec<_>>()
     };
-    for ignored in [
-        &["--allow-commits"][..],
-        &["--config", "profile.json", "-p", "read-only"],
+    let commits = "no effect with read-only permission";
+    let files = "without -C (cwd) the agent works in an empty temporary directory";
+    for (arguments, expected) in [
+        (&["--allow-commits"][..], commits),
+        (&["--config", "profile.json", "-p", "read-only"], commits),
+        (&["-p", "edit"], files),
+        (&["-p", "full", "--allow-commits"], files),
     ] {
-        let notices = notices(ignored);
+        let notices = notices(arguments);
         assert_eq!(notices.len(), 1, "{notices:?}");
-        assert!(
-            notices[0].contains("no effect with read-only permission"),
-            "{notices:?}"
-        );
+        assert!(notices[0].contains(expected), "{notices:?}");
     }
-    for silent in [&["--allow-commits", "-p", "edit"][..], &[]] {
+    for silent in [&["--allow-commits", "-p", "edit", "-C", "."][..], &[]] {
         assert_eq!(notices(silent), Vec::<String>::new());
     }
 }

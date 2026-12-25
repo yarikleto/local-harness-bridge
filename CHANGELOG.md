@@ -30,6 +30,7 @@ The first tagged release.
 - A JSON Schema of the protocol in `docs/protocol/v1.schema.json`, which `hbridge protocol schema` prints.
 - Runs that exceed their memory limit say so, and login errors name the home and the exact command to sign in.
 - `hbridge doctor` names the home that it checked.
+- `hbridge run` warns when an agent that may edit files has no workspace, because its work would be lost.
 
 ### Changed
 

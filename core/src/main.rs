@@ -536,20 +536,33 @@ async fn report_new_repositories(result: &Value) {
     }
     terminal::notice(&notice).await;
 }
-/// The run ignores the option instead of failing, so that a profile can combine it with any permission.
-fn unused_commits_notice(spec: &Value) -> &'static str {
+/// Points out Docker runs whose work goes nowhere. They are valid, because a profile can combine its options with any
+/// others, and some callers want only the answer.
+fn lost_work_notices(spec: &Value) -> String {
+    let mut notices = String::new();
     // A request that cannot be decoded is reported by the run.
-    let Ok(run) = RunSpec::decode(spec) else {
-        return "";
+    let Ok(RunSpec {
+        task,
+        sandbox: run_spec::Sandbox::Docker { options, .. },
+        ..
+    }) = RunSpec::decode(spec)
+    else {
+        return notices;
     };
-    match run.sandbox {
-        run_spec::Sandbox::Docker { options, .. }
-            if options.allow_commits && run.task.permission == Permission::ReadOnly =>
-        {
-            "hbridge: --allow-commits (sandbox.allowCommits) has no effect with read-only permission; use --permission edit\n"
-        }
-        _ => "",
+    let read_only = task.permission == Permission::ReadOnly;
+    if !read_only && task.workspaces.cwd.is_none() {
+        notices.push_str(
+            "hbridge: without -C (cwd) the agent works in an empty temporary directory, and files that it leaves there \
+             are lost; use -C . for the current directory\n",
+        );
     }
+    if read_only && options.allow_commits {
+        notices.push_str(
+            "hbridge: --allow-commits (sandbox.allowCommits) has no effect with read-only permission; use --permission \
+             edit\n",
+        );
+    }
+    notices
 }
 async fn main_command(command: Commands) -> Result<i32, String> {
     match command {
@@ -559,7 +572,7 @@ async fn main_command(command: Commands) -> Result<i32, String> {
         }
         Commands::Run(run) => {
             let spec = run_spec(&run).await?;
-            terminal::notice(unused_commits_notice(&spec)).await;
+            terminal::notice(&lost_work_notices(&spec)).await;
             let stop = CancellationToken::new();
             let _signals = cancel_on_signal(&stop)?;
             let result = if run.format == "jsonl" {

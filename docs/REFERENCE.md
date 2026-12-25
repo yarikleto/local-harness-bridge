@@ -29,7 +29,7 @@ Provider versions in [the embedded Dockerfile](../core/docker/Dockerfile) match 
 | `-m, --model` | Provider model ID or alias |
 | `-e, --effort` | `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; minimal maps to low |
 | `-p, --permission` | `read-only` (default), `edit`, or `full` |
-| `-C, --cwd` | Workspace. In Docker, it also selects the [home](#homes), and without it the agent gets an empty temporary directory. A host run without it uses the current directory |
+| `-C, --cwd` | Workspace. In Docker, it also selects the [home](#homes), and without it the agent gets an empty temporary directory, whose files are lost after the run. The CLI notes that on stderr if the agent may edit. A host run without it uses the current directory |
 | `--add-dir` | Extra directory that the agent may access (repeatable) |
 | `-s, --system` | Appended instructions, at most 100 KiB |
 | `-r, --resume` | Earlier session UUID. In Docker, it must come from the same [home](#homes) |
